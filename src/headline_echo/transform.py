@@ -11,6 +11,7 @@ CREATE OR REPLACE VIEW daily_joined AS
 WITH coverage AS (
     SELECT entity_id, CAST(published_at AS DATE) AS day, count(*) AS articles
     FROM raw_guardian
+    WHERE content_type IS NULL OR list_contains(?, content_type)
     GROUP BY ALL
 )
 SELECT
@@ -24,5 +25,8 @@ ORDER BY p.entity_id, p.day;
 """
 
 
-def run(con) -> None:
-    con.execute(DAILY_JOINED)
+def run(con, settings: dict | None = None) -> None:
+    keep = (settings or {}).get("guardian", {}).get("keep_types", ["article"])
+    # Views cannot take parameters, so the list is inlined as a SQL literal.
+    literal = "[" + ", ".join("'" + t.replace("'", "''") + "'" for t in keep) + "]"
+    con.execute(DAILY_JOINED.replace("?", literal))

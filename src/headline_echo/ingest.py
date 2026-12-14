@@ -58,17 +58,21 @@ def ingest_guardian(con, settings: dict, entities: list[Entity]) -> None:
             continue
         start, end = window
         try:
-            articles = guardian.fetch_articles(client, settings, key, e.guardian_query, start, end)
+            matched_by = "tag" if e.guardian_tag else "query"
+            articles = guardian.fetch_articles(
+                client, settings, key, start, end, tag=e.guardian_tag, query=e.guardian_query
+            )
             con.executemany(
-                "INSERT OR REPLACE INTO raw_guardian "
-                "(article_id, entity_id, web_title, published_at, section_id, web_url) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO raw_guardian (article_id, entity_id, web_title, published_at, "
+                "section_id, web_url, content_type, matched_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
-                    (a["article_id"], e.entity_id, a["web_title"], a["published_at"], a["section_id"], a["web_url"])
+                    (a["article_id"], e.entity_id, a["web_title"], a["published_at"], a["section_id"],
+                     a["web_url"], a["content_type"], matched_by)
                     for a in articles
                 ],
             )
             storage.log_run(con, "guardian", e.entity_id, start, end, len(articles), "ok")
-            print(f"  guardian   {e.entity_id:<28} {start} → {end}  {len(articles)} articles")
+            print(f"  guardian   {e.entity_id:<28} {start} → {end}  {len(articles)} items (by {matched_by})")
         except Exception as exc:
             storage.log_run(con, "guardian", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
             print(f"  guardian   {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")

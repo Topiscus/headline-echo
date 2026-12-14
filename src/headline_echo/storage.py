@@ -13,7 +13,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS entities (
     entity_id       VARCHAR PRIMARY KEY,
     wiki_title      VARCHAR NOT NULL,
-    guardian_query  VARCHAR NOT NULL,
+    guardian_query  VARCHAR,
     wikidata_id     VARCHAR
 );
 
@@ -51,6 +51,15 @@ CREATE TABLE IF NOT EXISTS ingest_log (
 """
 
 
+# Columns added after the first version; applied to existing databases on every start.
+MIGRATIONS = """
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS guardian_tag VARCHAR;
+ALTER TABLE entities ALTER COLUMN guardian_query DROP NOT NULL;
+ALTER TABLE raw_guardian ADD COLUMN IF NOT EXISTS content_type VARCHAR;
+ALTER TABLE raw_guardian ADD COLUMN IF NOT EXISTS matched_by VARCHAR;
+"""
+
+
 def connect(settings: dict, root: Path = ROOT) -> duckdb.DuckDBPyConnection:
     db_path = root / settings["storage"]["database"]
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,12 +68,17 @@ def connect(settings: dict, root: Path = ROOT) -> duckdb.DuckDBPyConnection:
 
 def init_schema(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(SCHEMA)
+    con.execute(MIGRATIONS)
 
 
 def sync_entities(con: duckdb.DuckDBPyConnection, entities: list[Entity]) -> None:
     con.executemany(
-        "INSERT OR REPLACE INTO entities VALUES (?, ?, ?, ?)",
-        [(e.entity_id, e.wiki_title, e.guardian_query, e.wikidata_id or None) for e in entities],
+        "INSERT OR REPLACE INTO entities (entity_id, wiki_title, guardian_query, wikidata_id, guardian_tag) "
+        "VALUES (?, ?, ?, ?, ?)",
+        [
+            (e.entity_id, e.wiki_title, e.guardian_query or None, e.wikidata_id or None, e.guardian_tag or None)
+            for e in entities
+        ],
     )
 
 
@@ -75,6 +89,17 @@ def watermark(con: duckdb.DuckDBPyConnection, source: str, entity_id: str) -> da
         [source, entity_id],
     ).fetchone()
     return row[0] if row else None
+
+
+def reset_source(con: duckdb.DuckDBPyConnection, source: str) -> None:
+    """Delete a source's raw data and watermarks so the next update backfills from scratch."""
+    if source == "guardian":
+        con.execute("DELETE FROM raw_guardian")
+    elif source == "wikipedia":
+        con.execute("DELETE FROM raw_pageviews")
+    else:
+        raise ValueError(f"unknown source: {source}")
+    con.execute("DELETE FROM ingest_log WHERE source = ?", [source])
 
 
 def log_run(con, source, entity_id, start, end, rows, status, message=None) -> None:
