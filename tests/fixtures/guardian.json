@@ -1,15 +1,24 @@
 {
   "response": {
     "status": "ok",
-    "total": 1,
+    "total": 2,
     "pages": 1,
     "results": [
       {
         "id": "world/2026/jan/02/example-article",
+        "type": "article",
         "sectionId": "world",
         "webTitle": "Example headline about NATO",
         "webPublicationDate": "2026-01-02T09:30:00Z",
         "webUrl": "https://www.theguardian.com/world/2026/jan/02/example-article"
+      },
+      {
+        "id": "world/live/2026/jan/02/example-liveblog",
+        "type": "liveblog",
+        "sectionId": "world",
+        "webTitle": "News at a glance – as it happened",
+        "webPublicationDate": "2026-01-02T18:00:00Z",
+        "webUrl": "https://www.theguardian.com/world/live/2026/jan/02/example-liveblog"
       }
     ]
   }

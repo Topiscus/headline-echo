@@ -22,3 +22,5 @@ agent = "user"            # excludes crawlers and flagged automated traffic
 
 [guardian]
 page_size = 50
+# Content types kept in analysis. Live blogs and roundups mention many topics at once.
+keep_types = ["article"]

@@ -9,7 +9,7 @@ import httpx
 
 from headline_echo.sources.http import get_json
 
-BASE = "https://content.guardianapis.com/search"
+BASE = "https://content.guardianapis.com"
 
 
 def make_client() -> httpx.Client:
@@ -25,28 +25,48 @@ def parse_results(payload: dict) -> list[dict]:
             "published_at": datetime.fromisoformat(r["webPublicationDate"].replace("Z", "+00:00")).replace(tzinfo=None),
             "section_id": r.get("sectionId"),
             "web_url": r.get("webUrl"),
+            "content_type": r.get("type"),  # e.g. "article", "liveblog"
         }
         for r in results
     ]
 
 
-def fetch_articles(client: httpx.Client, settings: dict, api_key: str, query: str, start: date, end: date) -> list[dict]:
+def fetch_articles(
+    client: httpx.Client, settings: dict, api_key: str, start: date, end: date, *, tag: str = "", query: str = ""
+) -> list[dict]:
+    """Fetch by editor-assigned tag if given (precise), otherwise by full-text query (broad)."""
     if not api_key:
         raise RuntimeError("Set GUARDIAN_API_KEY in .env.")
+    if not tag and not query:
+        raise RuntimeError("Entity needs a guardian_tag or a guardian_query.")
     params = {
-        "q": query,
         "from-date": start.isoformat(),
         "to-date": end.isoformat(),
         "order-by": "oldest",
         "page-size": settings["guardian"]["page_size"],
         "api-key": api_key,
     }
+    if tag:
+        params["tag"] = tag
+    else:
+        params["q"] = query
     articles, page = [], 1
     while True:
-        payload = get_json(client, BASE, params={**params, "page": page})
+        payload = get_json(client, f"{BASE}/search", params={**params, "page": page})
         articles.extend(parse_results(payload))
         pages = payload.get("response", {}).get("pages", 0)
         if page >= pages:
             return articles
         page += 1
         time.sleep(settings["ingest"]["request_delay"])
+
+
+def search_tags(client: httpx.Client, api_key: str, text: str, limit: int = 20) -> list[dict]:
+    """Look up tag IDs to put in the guardian_tag column."""
+    if not api_key:
+        raise RuntimeError("Set GUARDIAN_API_KEY in .env.")
+    payload = get_json(client, f"{BASE}/tags", params={"q": text, "page-size": limit, "api-key": api_key})
+    return [
+        {"id": t["id"], "type": t.get("type"), "title": t.get("webTitle"), "section": t.get("sectionName")}
+        for t in payload.get("response", {}).get("results", [])
+    ]
