@@ -57,6 +57,8 @@ ALTER TABLE entities ADD COLUMN IF NOT EXISTS guardian_tag VARCHAR;
 ALTER TABLE entities ALTER COLUMN guardian_query DROP NOT NULL;
 ALTER TABLE raw_guardian ADD COLUMN IF NOT EXISTS content_type VARCHAR;
 ALTER TABLE raw_guardian ADD COLUMN IF NOT EXISTS matched_by VARCHAR;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS category VARCHAR;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS display_name VARCHAR;
 """
 
 
@@ -72,11 +74,14 @@ def init_schema(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def sync_entities(con: duckdb.DuckDBPyConnection, entities: list[Entity]) -> None:
+    # Full refresh: entities removed from the CSV disappear from analysis (their raw data is kept).
+    con.execute("DELETE FROM entities")
     con.executemany(
-        "INSERT OR REPLACE INTO entities (entity_id, wiki_title, guardian_query, wikidata_id, guardian_tag) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO entities (entity_id, wiki_title, guardian_query, wikidata_id, guardian_tag, category, display_name) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
         [
-            (e.entity_id, e.wiki_title, e.guardian_query or None, e.wikidata_id or None, e.guardian_tag or None)
+            (e.entity_id, e.wiki_title, e.guardian_query or None, e.wikidata_id or None, e.guardian_tag or None,
+             e.category, e.label)
             for e in entities
         ],
     )

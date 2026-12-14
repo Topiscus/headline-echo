@@ -1,19 +1,43 @@
 """Command-line entry point.
 
-    uv run headline-echo init        create the database and schema
-    uv run headline-echo update      ingest both sources, then rebuild views
-    uv run headline-echo status      show watermarks and recent errors
-    uv run headline-echo tags nato   look up Guardian tag IDs for the entity list
-    uv run headline-echo reset guardian   delete a source's data so it backfills again
+Pipeline
+    uv run headline-echo init              create the database and schema
+    uv run headline-echo update            ingest both sources, rebuild metrics, print quality report
+    uv run headline-echo metrics           rebuild metrics + quality report without fetching
+    uv run headline-echo status            show watermarks and recent errors
+
+Entities
+    uv run headline-echo check-entities    validate titles and tags, suggest missing tags
+    uv run headline-echo tags nato         look up Guardian tag IDs
+    uv run headline-echo reset guardian    delete a source's data so it backfills again
+
+Dashboard
+    uv run headline-echo ui                open the dashboard on your real data
+    uv run headline-echo demo              open the dashboard on demo data (no keys needed)
+    uv run headline-echo export-snapshot   save counts-only demo data from your real data
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
 
-from headline_echo import ingest, storage, transform
-from headline_echo.config import load_entities, load_settings
+from headline_echo import demo, entities_check, ingest, metrics, quality, storage, transform
+from headline_echo.config import ROOT, load_entities, load_settings
 from headline_echo.sources import guardian
+
+UI_APP = Path(__file__).parent / "ui" / "app.py"
+
+
+def rebuild(con, settings) -> None:
+    storage.sync_entities(con, load_entities(settings))
+    transform.run(con, settings)
+    sizes = metrics.build(con, settings)
+    print(f"Metrics rebuilt: {sizes['event_metrics']} events across {sizes['entity_summary']} entities.")
+    quality.print_report(quality.run(con, settings))
 
 
 def cmd_init(con, settings) -> None:
@@ -26,7 +50,7 @@ def cmd_init(con, settings) -> None:
 def cmd_update(con, settings, sources) -> None:
     storage.init_schema(con)
     ingest.run(con, settings, sources)
-    transform.run(con, settings)
+    rebuild(con, settings)
     print("Update complete.")
 
 
@@ -60,6 +84,17 @@ def cmd_reset(con, source: str) -> None:
     print(f"Deleted {source} data. Run `headline-echo update --source {source}` to backfill.")
 
 
+def launch_ui(db_path: Path, label: str) -> None:
+    if not db_path.exists():
+        raise RuntimeError(f"No database at {db_path}. Run `headline-echo update` (or `headline-echo demo`).")
+    env = {**os.environ, "HEADLINE_ECHO_DB": str(db_path), "HEADLINE_ECHO_LABEL": label}
+    print(f"Opening dashboard on {db_path.name} (Ctrl+C to stop)...")
+    try:
+        subprocess.run([sys.executable, "-m", "streamlit", "run", str(UI_APP)], env=env, check=False)
+    except KeyboardInterrupt:
+        pass
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="headline-echo")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -67,27 +102,54 @@ def main() -> None:
     update = sub.add_parser("update")
     update.add_argument("--source", choices=["wikipedia", "guardian"], action="append",
                         help="limit to one source (repeatable); default: both")
+    sub.add_parser("metrics", help="rebuild metrics and quality report from stored data")
     sub.add_parser("status")
+    sub.add_parser("check-entities", help="validate Wikipedia titles and Guardian tags")
     tags = sub.add_parser("tags", help="search Guardian tag IDs")
     tags.add_argument("text", nargs="+")
     reset = sub.add_parser("reset", help="delete one source's data and watermarks")
     reset.add_argument("source", choices=["wikipedia", "guardian"])
+    sub.add_parser("ui", help="open the dashboard on your real data")
+    demo_p = sub.add_parser("demo", help="open the dashboard on demo data")
+    demo_p.add_argument("--synthetic", action="store_true", help="use synthetic data even if a snapshot exists")
+    demo_p.add_argument("--no-ui", action="store_true", help="only build the demo database")
+    sub.add_parser("export-snapshot", help="write counts-only demo data to demo_data/snapshot/")
     args = parser.parse_args()
 
     settings = load_settings()
     try:
-        if args.command == "tags":  # needs no database
+        if args.command == "tags":  # commands that need no database
             cmd_tags(settings, " ".join(args.text))
             return
+        if args.command == "check-entities":
+            issues = entities_check.print_report(entities_check.check(settings))
+            raise SystemExit(1 if issues else 0)
+        if args.command == "demo":
+            source = demo.build_demo_db(source="synthetic" if args.synthetic else "auto", settings=settings)
+            print(f"Demo database built from {source} data.")
+            if not args.no_ui:
+                launch_ui(demo.DEMO_DB, f"Demo ({source} data)")
+            return
+        if args.command == "ui":
+            launch_ui(ROOT / settings["storage"]["database"], "Your data")
+            return
+
         with storage.connect(settings) as con:
             if args.command == "init":
                 cmd_init(con, settings)
             elif args.command == "update":
                 cmd_update(con, settings, args.source or ["wikipedia", "guardian"])
+            elif args.command == "metrics":
+                storage.init_schema(con)
+                rebuild(con, settings)
             elif args.command == "status":
                 cmd_status(con, settings)
             elif args.command == "reset":
                 cmd_reset(con, args.source)
+            elif args.command == "export-snapshot":
+                n_entities, n_rows = demo.export_snapshot(con)
+                print(f"Wrote {n_entities} entities and {n_rows} daily rows to {demo.SNAPSHOT_DIR.relative_to(ROOT)}/")
+                print("Counts only: no headlines or URLs. Safe to commit for the public demo.")
     except RuntimeError as exc:  # configuration problems: short message, no traceback
         raise SystemExit(f"Error: {exc}") from None
 

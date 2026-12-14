@@ -1,0 +1,56 @@
+## Data
+
+| Source | What is used | Notes |
+|---|---|---|
+| Wikimedia Pageviews API | Daily views per article, English Wikipedia, all access methods, **human traffic only** (`agent=user`) | CC0. Automated traffic that is not identified as such can still appear as spikes. |
+| Guardian Open Platform | Article **metadata** (headline, time, section, URL, content type) matched by editor-assigned topic tag | Non-commercial developer key. No article text is stored. |
+
+Coverage counts include only normal articles (live blogs excluded) and drop roundups whose titles
+match the configured patterns (e.g. "at a glance"). Both settings are in `config/default.toml`.
+
+## Baseline: what "normal" means
+
+For each topic and day, **expected views** = the median of the previous 28 days' views
+(the day itself is excluded, so a spike cannot raise its own baseline), multiplied by a
+weekday factor (the topic's typical ratio of views to that median on that weekday).
+At least 14 days of history are needed before a baseline is used.
+
+**Lift** = views ÷ expected views. A lift of 1.5 means 50% more curiosity than normal.
+
+## Coverage bursts (events)
+
+A day is a burst day when a topic gets **at least 4 articles** *and* at least its own
+90th-percentile daily count. Burst days separated by at most one quiet day are merged into
+one event. Thresholds are per topic, so a heavily covered topic needs a bigger spike to count.
+
+## Metrics per burst
+
+| Metric | Definition |
+|---|---|
+| Peak lift | Highest lift from the day before the burst to 3 days after it ends |
+| Extra views | Sum of (views − expected) from the day before the burst to 14 days after it ends. Can be negative. |
+| Views per article (amplification) | Extra views ÷ articles in the burst |
+| Decay days | Days from the peak-lift day until views are within 10% of expected. Empty if that does not happen within the window. |
+| Days early | Consecutive days immediately before the burst with lift ≥ 1.5. Above 0 = "curiosity first". |
+| Afterlife | Median lift 8–14 days after the burst. Above 1 = interest that outlasts the news. |
+
+Category and topic figures are **medians** across bursts, so single extreme events do not dominate.
+
+## Lead/lag
+
+For each topic: correlation (Spearman) between *unusual coverage* (articles minus their own
+28-day median) on day *t* and *unusual curiosity* (log lift) on day *t + lag*, for lags −7…+7.
+Using deviations rather than raw counts removes shared trends and weekly rhythms, which otherwise
+make every lag look correlated.
+
+## Limits — read before drawing conclusions
+
+- **Association, not cause.** A real-world event usually drives both coverage and curiosity.
+  Timing (days early, lead/lag) makes some readings more or less plausible; it proves nothing.
+- **One outlet, one language.** The Guardian's editorial choices are not "the media", and
+  English Wikipedia readers are global (large shares in the US and India), not British.
+- **Tags are editorial.** Re-tagging by the Guardian changes coverage counts; the quality check
+  flags sudden volume shifts.
+- **Overlapping bursts** share follow-up windows, so their extra views partly double-count.
+- **Recent bursts** have incomplete windows; their decay and extra-view figures will change.
+- **Redirects.** Pageviews are counted for the exact title only; `check-entities` verifies titles.

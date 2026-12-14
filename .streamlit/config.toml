@@ -1,0 +1,11 @@
+# Dashboard settings. Usage statistics are off: nothing is sent to Streamlit's servers.
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = false
+runOnSave = false
+
+[theme]
+base = "light"
+primaryColor = "#2a6fdb"

@@ -32,6 +32,7 @@ def test_parse_guardian_metadata_only():
 def test_daily_join_excludes_liveblogs_and_upserts_idempotently():
     con = duckdb.connect()
     storage.init_schema(con)
+    con.execute("INSERT INTO entities (entity_id, wiki_title) VALUES ('nato', 'NATO')")
     pv = [("nato", "NATO", d, v) for d, v in wikipedia.parse_items(load("pageviews.json"))]
     for _ in range(2):  # inserting twice must not duplicate
         con.executemany("INSERT OR REPLACE INTO raw_pageviews (entity_id, wiki_title, day, views) VALUES (?, ?, ?, ?)", pv)
@@ -52,3 +53,30 @@ def test_migration_adds_columns_to_old_database():
     storage.init_schema(con)
     cols = {r[0] for r in con.execute("DESCRIBE entities").fetchall()}
     assert "guardian_tag" in cols
+
+
+def test_api_errors_never_contain_the_key():
+    import httpx
+    import pytest
+
+    from headline_echo.sources.http import ApiError, get_json
+
+    def handler(request):
+        return httpx.Response(400, json={"response": {"status": "error", "message": "bad tag"}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(ApiError) as exc:
+        get_json(client, "https://content.guardianapis.com/search", params={"tag": "x", "api-key": "SECRET123"})
+    assert "SECRET123" not in str(exc.value) and "api-key=***" in str(exc.value) and "bad tag" in str(exc.value)
+
+
+def test_long_rate_limit_stops_instead_of_hanging():
+    import httpx
+    import pytest
+
+    from headline_echo.sources.http import RateLimited, get_json
+
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(429, headers={"Retry-After": "36000"})))
+    with pytest.raises(RateLimited):
+        get_json(client, "https://content.guardianapis.com/search", params={"api-key": "k"})

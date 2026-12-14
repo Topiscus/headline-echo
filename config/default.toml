@@ -21,6 +21,24 @@ access = "all-access"
 agent = "user"            # excludes crawlers and flagged automated traffic
 
 [guardian]
-page_size = 50
+page_size = 200           # the API maximum: fewer requests against the daily quota
 # Content types kept in analysis. Live blogs and roundups mention many topics at once.
 keep_types = ["article"]
+# Case-insensitive title fragments marking roundups published as normal articles.
+# Raw data keeps them; they are only excluded from coverage counts. Edit freely.
+exclude_title_patterns = ["at a glance", "as it happened", "briefing:", "morning mail", "first edition"]
+
+[metrics]
+baseline_window = 28        # days of history in the rolling median baseline
+baseline_min_days = 14      # days needed before a baseline is trusted
+burst_min_articles = 4      # a coverage burst needs at least this many articles in a day...
+burst_quantile = 0.9        # ...and at least this quantile of the entity's daily article counts
+merge_gap_days = 1          # bursts separated by at most this many quiet days form one event
+pre_days = 7                # window before an event
+post_days = 14              # window after an event
+decay_tolerance = 1.1       # "back to baseline" = views within 10% of baseline
+max_lag = 7                 # lead/lag analysis range in days
+
+[quality]
+unexplained_spike_lift = 3.0   # views this many times baseline with no coverage nearby gets flagged
+volume_shift_ratio = 3.0       # recent vs. earlier article rate change that suggests re-tagging

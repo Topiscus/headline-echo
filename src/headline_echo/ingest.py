@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from headline_echo import storage
 from headline_echo.config import Entity, load_entities
 from headline_echo.sources import guardian, wikipedia
+from headline_echo.sources.http import RateLimited
 
 
 def _window(con, source: str, entity: Entity, settings: dict) -> tuple[date, date] | None:
@@ -42,6 +43,10 @@ def ingest_wikipedia(con, settings: dict, entities: list[Entity]) -> None:
             )
             storage.log_run(con, "wikipedia", e.entity_id, start, end, len(rows), "ok")
             print(f"  wikipedia  {e.entity_id:<28} {start} → {end}  {len(rows)} days")
+        except RateLimited as exc:
+            storage.log_run(con, "wikipedia", e.entity_id, start, end, 0, "error", str(exc))
+            print(f"  wikipedia  {e.entity_id:<28} STOPPED: {exc}. Progress is saved; run update again later.")
+            return
         except Exception as exc:  # log and continue with the next entity
             storage.log_run(con, "wikipedia", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
             print(f"  wikipedia  {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")
@@ -73,6 +78,11 @@ def ingest_guardian(con, settings: dict, entities: list[Entity]) -> None:
             )
             storage.log_run(con, "guardian", e.entity_id, start, end, len(articles), "ok")
             print(f"  guardian   {e.entity_id:<28} {start} → {end}  {len(articles)} items (by {matched_by})")
+        except RateLimited as exc:
+            storage.log_run(con, "guardian", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
+            print(f"  guardian   {e.entity_id:<28} STOPPED: {exc}")
+            print("  Progress so far is saved. Run `headline-echo update --source guardian` later to continue.")
+            return
         except Exception as exc:
             storage.log_run(con, "guardian", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
             print(f"  guardian   {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")

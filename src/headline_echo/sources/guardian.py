@@ -70,3 +70,15 @@ def search_tags(client: httpx.Client, api_key: str, text: str, limit: int = 20) 
         {"id": t["id"], "type": t.get("type"), "title": t.get("webTitle"), "section": t.get("sectionName")}
         for t in payload.get("response", {}).get("results", [])
     ]
+
+
+def count_items(client: httpx.Client, api_key: str, start: date, end: date, *, tag: str = "", query: str = "") -> int:
+    """Total number of items matching a tag or query in a date range (one cheap request)."""
+    if not api_key:
+        raise RuntimeError("Set GUARDIAN_API_KEY in .env.")
+    params = {"from-date": start.isoformat(), "to-date": end.isoformat(), "page-size": 1, "api-key": api_key}
+    if tag:
+        params["tag"] = tag
+    else:
+        params["q"] = query
+    return int(get_json(client, f"{BASE}/search", params=params).get("response", {}).get("total", 0))
