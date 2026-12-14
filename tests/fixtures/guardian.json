@@ -1,0 +1,16 @@
+{
+  "response": {
+    "status": "ok",
+    "total": 1,
+    "pages": 1,
+    "results": [
+      {
+        "id": "world/2026/jan/02/example-article",
+        "sectionId": "world",
+        "webTitle": "Example headline about NATO",
+        "webPublicationDate": "2026-01-02T09:30:00Z",
+        "webUrl": "https://www.theguardian.com/world/2026/jan/02/example-article"
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+# Runs automatically on every commit (also from the VS Code Source Control panel).
+# Update pinned versions with: uv run pre-commit autoupdate
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks            # blocks commits containing API keys / tokens
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files   # stops a database or dump slipping in
+        args: ["--maxkb=500"]
+        exclude: ^uv\.lock$             # lockfile is large by design
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-toml
+      - id: check-yaml
+
+  - repo: local
+    hooks:
+      - id: forbid-env-files
+        name: forbid .env and database files
+        entry: "Refusing to commit secrets or data files"
+        language: fail
+        files: '(^|/)\.env$|\.duckdb$'

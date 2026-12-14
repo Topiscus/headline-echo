@@ -1,0 +1,9 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "update (both sources)", "type": "shell", "command": "uv run headline-echo update", "problemMatcher": [] },
+    { "label": "status", "type": "shell", "command": "uv run headline-echo status", "problemMatcher": [] },
+    { "label": "tests", "type": "shell", "command": "uv run pytest -q", "problemMatcher": [] },
+    { "label": "privacy check", "type": "shell", "command": "uv run pre-commit run --all-files", "problemMatcher": [] }
+  ]
+}

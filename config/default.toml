@@ -1,0 +1,24 @@
+# Public defaults. Personal overrides go in config/local.toml (gitignored).
+
+[storage]
+database = "data/headline_echo.duckdb"
+
+[ingest]
+# First date to backfill from when an entity has never been ingested.
+default_start = "2026-01-01"
+# Pause between API requests, in seconds (be polite to both APIs).
+request_delay = 0.5
+
+[entities]
+# Your full curated list lives in config/entities.csv (gitignored).
+# Falls back to the public sample if that file does not exist.
+path = "config/entities.csv"
+sample_path = "config/entities.sample.csv"
+
+[wikipedia]
+project = "en.wikipedia"
+access = "all-access"
+agent = "user"            # excludes crawlers and flagged automated traffic
+
+[guardian]
+page_size = 50

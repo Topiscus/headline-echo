@@ -1,0 +1,84 @@
+"""Incremental ingestion with per-entity watermarks.
+
+Each run fetches from (last successful day + 1) up to yesterday (UTC), so a gap
+of one week or three weeks is handled the same way. Upserts make reruns safe.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, date, datetime, timedelta
+
+from headline_echo import storage
+from headline_echo.config import Entity, load_entities
+from headline_echo.sources import guardian, wikipedia
+
+
+def _window(con, source: str, entity: Entity, settings: dict) -> tuple[date, date] | None:
+    last = storage.watermark(con, source, entity.entity_id)
+    start = last + timedelta(days=1) if last else date.fromisoformat(settings["ingest"]["default_start"])
+    end = datetime.now(UTC).date() - timedelta(days=1)  # today is incomplete
+    return (start, end) if start <= end else None
+
+
+def _redact(message: str, settings: dict) -> str:
+    key = settings["secrets"]["guardian_api_key"]
+    return message.replace(key, "***") if key else message
+
+
+def ingest_wikipedia(con, settings: dict, entities: list[Entity]) -> None:
+    client = wikipedia.make_client(settings["secrets"]["wiki_user_agent"])
+    for e in entities:
+        window = _window(con, "wikipedia", e, settings)
+        if window is None:
+            print(f"  wikipedia  {e.entity_id:<28} up to date")
+            continue
+        start, end = window
+        try:
+            rows = wikipedia.fetch_daily(client, settings, e.wiki_title, start, end)
+            con.executemany(
+                "INSERT OR REPLACE INTO raw_pageviews (entity_id, wiki_title, day, views) VALUES (?, ?, ?, ?)",
+                [(e.entity_id, e.wiki_title, day, views) for day, views in rows],
+            )
+            storage.log_run(con, "wikipedia", e.entity_id, start, end, len(rows), "ok")
+            print(f"  wikipedia  {e.entity_id:<28} {start} → {end}  {len(rows)} days")
+        except Exception as exc:  # log and continue with the next entity
+            storage.log_run(con, "wikipedia", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
+            print(f"  wikipedia  {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")
+        time.sleep(settings["ingest"]["request_delay"])
+
+
+def ingest_guardian(con, settings: dict, entities: list[Entity]) -> None:
+    client = guardian.make_client()
+    key = settings["secrets"]["guardian_api_key"]
+    for e in entities:
+        window = _window(con, "guardian", e, settings)
+        if window is None:
+            print(f"  guardian   {e.entity_id:<28} up to date")
+            continue
+        start, end = window
+        try:
+            articles = guardian.fetch_articles(client, settings, key, e.guardian_query, start, end)
+            con.executemany(
+                "INSERT OR REPLACE INTO raw_guardian "
+                "(article_id, entity_id, web_title, published_at, section_id, web_url) VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (a["article_id"], e.entity_id, a["web_title"], a["published_at"], a["section_id"], a["web_url"])
+                    for a in articles
+                ],
+            )
+            storage.log_run(con, "guardian", e.entity_id, start, end, len(articles), "ok")
+            print(f"  guardian   {e.entity_id:<28} {start} → {end}  {len(articles)} articles")
+        except Exception as exc:
+            storage.log_run(con, "guardian", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
+            print(f"  guardian   {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")
+        time.sleep(settings["ingest"]["request_delay"])
+
+
+def run(con, settings: dict, sources: list[str]) -> None:
+    entities = load_entities(settings)
+    storage.sync_entities(con, entities)
+    if "wikipedia" in sources:
+        ingest_wikipedia(con, settings, entities)
+    if "guardian" in sources:
+        ingest_guardian(con, settings, entities)

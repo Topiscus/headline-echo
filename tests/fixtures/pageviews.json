@@ -1,0 +1,6 @@
+{
+  "items": [
+    {"project": "en.wikipedia", "article": "NATO", "granularity": "daily", "timestamp": "2026010100", "access": "all-access", "agent": "user", "views": 15234},
+    {"project": "en.wikipedia", "article": "NATO", "granularity": "daily", "timestamp": "2026010200", "access": "all-access", "agent": "user", "views": 16011}
+  ]
+}

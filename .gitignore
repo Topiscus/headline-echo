@@ -1,0 +1,30 @@
+# --- secrets ---
+.env
+config/local.toml
+
+# --- data and databases (never published) ---
+data/*
+!data/.gitkeep
+*.duckdb
+*.duckdb.wal
+config/entities.csv
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# --- notebooks ---
+.ipynb_checkpoints/
+
+# --- editor / OS ---
+.vscode/*
+!.vscode/tasks.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
