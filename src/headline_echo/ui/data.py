@@ -79,3 +79,69 @@ def meta() -> dict:
 
 def clear() -> None:
     _query.clear()
+
+
+# ---------------------------------------------------------------- dashboard v2 helpers
+
+
+def _article_filter() -> tuple[str, tuple]:
+    """The same article filter as the metrics (content types + roundup exclusions)."""
+    from headline_echo.transform import exclude_regex
+
+    g = load_settings().get("guardian", {})
+    keep = list(g.get("keep_types", ["article"]))
+    regex = exclude_regex(g.get("exclude_title_patterns", []))
+    return ("(content_type IS NULL OR list_contains(?, content_type)) "
+            "AND NOT regexp_matches(lower(coalesce(web_title, '')), ?)", (keep, regex))
+
+
+def daily_all() -> pd.DataFrame:
+    """Every tag's daily views, expected views and articles, with name, category and tag ID."""
+    df = query("""
+        SELECT b.entity_id, coalesce(e.display_name, b.entity_id) AS name,
+               coalesce(e.category, 'uncategorised') AS category,
+               coalesce(nullif(e.guardian_tag, ''), 'query: ' || coalesce(e.guardian_query, '')) AS tag,
+               b.day, b.views, b.baseline, b.lift, b.articles
+        FROM baseline_daily b JOIN entities e USING (entity_id)
+    """)
+    df["day"] = pd.to_datetime(df["day"])
+    return df
+
+
+def last_day() -> pd.Timestamp | None:
+    df = query("SELECT max(day) AS d FROM baseline_daily WHERE views IS NOT NULL")
+    value = df.iloc[0, 0] if not df.empty else None
+    return None if value is None or pd.isna(value) else pd.Timestamp(value)
+
+
+def first_article(entity_id: str, day) -> dict:
+    """Headline and URL of the first counted Guardian article for a tag on a given day."""
+    where, params = _article_filter()
+    df = query(f"""
+        SELECT web_title AS headline, web_url AS url, section_id AS section
+        FROM raw_guardian
+        WHERE entity_id = ? AND CAST(published_at AS DATE) = ? AND web_title IS NOT NULL AND {where}
+        ORDER BY published_at LIMIT 1
+    """, (entity_id, pd.Timestamp(day).date(), *params))
+    return df.iloc[0].to_dict() if not df.empty else {}
+
+
+def articles_between(entity_id: str, start, end) -> pd.DataFrame:
+    where, params = _article_filter()
+    df = query(f"""
+        SELECT CAST(published_at AS DATE) AS day, web_title AS headline, section_id AS section, web_url AS url
+        FROM raw_guardian
+        WHERE entity_id = ? AND CAST(published_at AS DATE) BETWEEN ? AND ? AND {where}
+        ORDER BY published_at DESC
+    """, (entity_id, pd.Timestamp(start).date(), pd.Timestamp(end).date(), *params))
+    df["day"] = pd.to_datetime(df["day"])
+    return df
+
+
+def lag_profile(category: str | None = None, entity_id: str | None = None) -> pd.DataFrame:
+    df = query("SELECT entity_id, category, lag, corr FROM lag_correlation")
+    if entity_id:
+        df = df[df["entity_id"] == entity_id]
+    elif category:
+        df = df[df["category"] == category]
+    return df.groupby("lag", as_index=False)["corr"].median()

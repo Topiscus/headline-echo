@@ -5,7 +5,7 @@ Results are stored in the `quality_flags` table and printed as a short report.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pandas as pd
 
@@ -61,11 +61,15 @@ def run(con, settings: dict | None = None) -> pd.DataFrame:
                         flag("warn", "volume_shift", entity_id,
                              f"coverage rate {ratio:.1f}x the previous 90 days (re-tagged? big story?)")
 
-    # 6. Errors in the latest run
-    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=12)
-    for source, entity_id, message in con.execute(
-        "SELECT source, entity_id, message FROM ingest_log WHERE status = 'error' AND run_at >= ?", [since]
-    ).fetchall():
+    # 6. Unresolved fetch errors: failed and not fetched successfully since (same rule as `status`)
+    for source, entity_id, message in con.execute("""
+        SELECT source, entity_id, arg_max(message, run_at) FROM ingest_log l
+        WHERE status = 'error'
+          AND run_at > coalesce((SELECT max(run_at) FROM ingest_log o
+                                 WHERE o.status = 'ok' AND o.source = l.source AND o.entity_id = l.entity_id),
+                                TIMESTAMP '1970-01-01')
+        GROUP BY source, entity_id
+    """).fetchall():
         flag("error", "ingest_error", entity_id, f"{source}: {message}")
 
     frame = pd.DataFrame(flags, columns=["level", "check_name", "entity_id", "detail"])

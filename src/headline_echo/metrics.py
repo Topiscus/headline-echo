@@ -139,6 +139,7 @@ def event_rows(g: pd.DataFrame, p: dict) -> tuple[list[dict], list[dict]]:
             "start_day": g.loc[s, "day"],
             "end_day": g.loc[e, "day"],
             "peak_article_day": g.loc[peak_art, "day"],
+            "peak_view_day": g.loc[peak_view, "day"],
             "duration_days": e - s + 1,
             "articles": total_articles,
             "peak_lift": float(lift[peak_view]),
@@ -229,7 +230,7 @@ def compute(daily: pd.DataFrame, entities: pd.DataFrame, settings: dict | None =
         aligned_rows += a
         lag_rows += lag_correlations(g, p)
 
-    event_cols = ["event_id", "entity_id", "start_day", "end_day", "peak_article_day", "duration_days", "articles",
+    event_cols = ["event_id", "entity_id", "start_day", "end_day", "peak_article_day", "peak_view_day", "duration_days", "articles",
                   "peak_lift", "excess_views", "amplification", "decay_days", "decay_censored", "lead_days",
                   "curiosity_led", "afterlife_lift", "complete"]
     events = pd.DataFrame(metric_rows, columns=event_cols)

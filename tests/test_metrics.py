@@ -42,6 +42,7 @@ def test_event_metrics_known_answers():
     # back within 10% of baseline on day +3 (1050 <= 1100)
     assert ev["decay_days"] == 3
     assert not ev["curiosity_led"]
+    assert str(ev["peak_view_day"].date()) == "2026-03-02"
 
 
 def test_curiosity_led_event_is_detected():
@@ -115,3 +116,15 @@ def test_title_exclusion_drops_roundups_from_coverage():
         ('3', 'x', 'Ukraine war briefing: what we know', TIMESTAMP '2026-01-02 11:00', 'article')""")
     transform.run(con, {"guardian": {"keep_types": ["article"], "exclude_title_patterns": ["at a glance", "briefing:"]}})
     assert con.execute("SELECT articles FROM daily_joined").fetchone()[0] == 1
+
+
+def test_quality_ignores_errors_resolved_by_a_later_run():
+    con = duckdb.connect()
+    storage.init_schema(con)
+    con.execute("""INSERT INTO ingest_log (source, entity_id, period_start, period_end, row_count, status, message, run_at) VALUES
+        ('guardian', 'a', DATE '2026-12-14', DATE '2026-12-14', 0, 'error', 'old failure', now() - INTERVAL 2 HOUR),
+        ('guardian', 'a', DATE '2026-12-14', DATE '2026-12-14', 0, 'ok', NULL, now() - INTERVAL 1 HOUR),
+        ('guardian', 'b', DATE '2026-12-14', DATE '2026-12-14', 0, 'error', 'still failing', now())""")
+    flags = quality.run(con, {})
+    errors = flags[flags["check_name"] == "ingest_error"]
+    assert list(errors["entity_id"]) == ["b"]

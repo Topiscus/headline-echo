@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from headline_echo import demo  # noqa: E402
 
-PAGES = ["overview", "entity_explorer", "events_page", "this_week", "method"]
+PAGES = ["coverage_vs_curiosity", "tags_and_articles", "events_page", "method"]
 
 
 @pytest.fixture(scope="module")
@@ -33,7 +33,7 @@ def test_page_renders(page, demo_db, monkeypatch):
 
 def test_page_explains_missing_database(tmp_path, monkeypatch):
     monkeypatch.setenv("HEADLINE_ECHO_DB", str(tmp_path / "nothing.duckdb"))
-    at = AppTest.from_function(_render, args=("overview",), default_timeout=30)
+    at = AppTest.from_function(_render, args=("coverage_vs_curiosity",), default_timeout=30)
     at.run()
     assert not at.exception
     assert any("No database found" in e.value for e in at.error)
