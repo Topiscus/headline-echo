@@ -80,3 +80,28 @@ def test_long_rate_limit_stops_instead_of_hanging():
         lambda request: httpx.Response(429, headers={"Retry-After": "36000"})))
     with pytest.raises(RateLimited):
         get_json(client, "https://content.guardianapis.com/search", params={"api-key": "k"})
+
+
+def test_empty_results_are_not_errors_and_unpublished_days_are_retried(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from headline_echo import ingest
+    from headline_echo.config import Entity
+
+    con = duckdb.connect()
+    storage.init_schema(con)
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    day_before = yesterday - timedelta(days=1)
+    settings = {"ingest": {"default_start": str(day_before), "request_delay": 0},
+                "secrets": {"guardian_api_key": "k", "wiki_user_agent": "test (t@example.com)"}}
+    entity = Entity("x", "X", "", "tag/x")
+
+    # Wikipedia has published only the day before yesterday; Guardian had no articles at all.
+    monkeypatch.setattr(wikipedia, "fetch_daily", lambda *a, **k: [(day_before, 100)])
+    monkeypatch.setattr(guardian, "fetch_articles", lambda *a, **k: [])
+    ingest.ingest_wikipedia(con, settings, [entity])
+    ingest.ingest_guardian(con, settings, [entity])
+
+    assert con.execute("SELECT count(*) FROM ingest_log WHERE status = 'error'").fetchone()[0] == 0
+    assert storage.watermark(con, "wikipedia", "x") == day_before   # yesterday will be asked for again
+    assert storage.watermark(con, "guardian", "x") == yesterday     # no coverage is a final answer

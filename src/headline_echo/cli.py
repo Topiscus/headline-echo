@@ -57,14 +57,18 @@ def cmd_update(con, settings, sources) -> None:
 def cmd_status(con, settings) -> None:
     storage.init_schema(con)
     done = con.execute("""
-        SELECT source, entity_id, max(period_end) AS ingested_up_to, sum(row_count) AS total_rows
+        SELECT source, entity_id, max(period_end) AS ingested_up_to, CAST(sum(row_count) AS BIGINT) AS total_rows
         FROM ingest_log WHERE status = 'ok'
         GROUP BY ALL ORDER BY source, entity_id
     """).df()
     print("No successful runs yet." if done.empty else done.to_string(index=False))
     errors = con.execute("""
-        SELECT run_at, source, entity_id, message FROM ingest_log
-        WHERE status = 'error' ORDER BY run_at DESC LIMIT 10
+        SELECT run_at, source, entity_id, message FROM ingest_log l
+        WHERE status = 'error'
+          AND run_at > coalesce((SELECT max(run_at) FROM ingest_log o
+                                 WHERE o.status = 'ok' AND o.source = l.source AND o.entity_id = l.entity_id),
+                                TIMESTAMP '1970-01-01')
+        ORDER BY run_at DESC LIMIT 10
     """).df()
     if not errors.empty:
         print("\nRecent errors:\n" + errors.to_string(index=False))
