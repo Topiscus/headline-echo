@@ -167,9 +167,9 @@ def _focus_topic_from_map() -> None:
 def _brief(col, label: str, color: str, title: str, detail: str) -> None:
     with col, st.container(border=True):
         st.markdown(f"<div style='height:3px;background:{color};border-radius:2px;margin:-4px 0 8px'></div>"
-                    f"<div style='font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:{color}'>{label}</div>"
-                    f"<div style='font-size:15px;font-weight:600;margin:4px 0'>{title}</div>"
-                    f"<div style='font-size:13px;color:#b3bcc8;line-height:1.45'>{detail}</div>", unsafe_allow_html=True)
+                    f"<div style='font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:{color}'>{label}</div>"
+                    f"<div style='font-size:17px;font-weight:600;margin:4px 0'>{title}</div>"
+                    f"<div style='font-size:15px;color:#b3bcc8;line-height:1.5'>{detail}</div>", unsafe_allow_html=True)
 
 
 def _spike_table(marks: pd.DataFrame, daily: pd.DataFrame, events: pd.DataFrame, show_tag: bool) -> None:
@@ -369,7 +369,7 @@ def coverage_vs_curiosity() -> None:
                     links = links.assign(x=[pos[a][0] for a in links["a"]], y=[pos[a][1] for a in links["a"]],
                                          x2=[pos[b][0] for b in links["b"]], y2=[pos[b][1] for b in links["b"]],
                                          alpha=[1.0 if not focus or focus in (a, b) else 0.1 for a, b in zip(links["a"], links["b"])])
-                    left, right = st.columns([3, 1.2], gap="medium")
+                    left, right = st.columns([4, 1], gap="medium")
                     with left:
                         st.altair_chart(charts.topic_map(nodes, links, focus), width="stretch", theme=None,
                                         on_select=_focus_topic_from_map, selection_mode="topic", key="topic_map")
@@ -385,7 +385,7 @@ def coverage_vs_curiosity() -> None:
                             _open_tag_button(focus, key="map_open")
                         else:
                             st.caption("Click a topic on the map to list what it moves with, and whether the Guardian covers them together.")
-                        st.markdown("<div style='font-size:13px;color:#b3bcc8;line-height:1.8;margin-top:12px'>"
+                        st.markdown("<div style='font-size:15px;color:#b3bcc8;line-height:1.8;margin-top:12px'>"
                                     "<span style='display:inline-block;width:28px;border-top:3px solid #8b96a5;vertical-align:middle'></span> covered together<br>"
                                     "<span style='display:inline-block;width:28px;border-top:3px dashed #f2a541;vertical-align:middle'></span> public link only<br>"
                                     "size: Wikipedia views · thicker line: stronger link</div>", unsafe_allow_html=True)
@@ -425,7 +425,12 @@ def coverage_vs_curiosity() -> None:
                     st.caption(label)
                     if not arts:
                         st.caption("No stored articles.")
-                    for a in arts:
+                    has_head = lambda a: isinstance(a.get("headline"), str) and a["headline"].strip() != ""
+                    missing = [a for a in arts if not has_head(a)]   # counts-only snapshots store no headlines
+                    if missing:
+                        st.markdown((f"{len(missing)} articles · headlines" if len(missing) > 1 else "1 article · headline") + " not stored in this data  \n"
+                                    f":gray[{missing[0]['when']}]")
+                    for a in (a for a in arts if has_head(a)):
                         head = f"[{_md_escape(a['headline'])}]({a['url']})" if a.get("url") else _md_escape(a["headline"])
                         st.markdown(f"{head}  \n:gray[{a['when']}]")
                 day = c["day"] if c["kind"] == "unknown" else None

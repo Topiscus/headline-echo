@@ -7,6 +7,7 @@ expected views = grey dashed; categories have fixed colours that differ in light
 from __future__ import annotations
 
 import altair as alt
+import numpy as np
 import pandas as pd
 
 COVERAGE = "#f2a541"
@@ -30,7 +31,7 @@ CATEGORY_COLORS = {
 EXTRA_COLORS = ["#ff9e57", "#8bd17c", "#c9a0ff", "#ffd479", "#79c0ff"]
 
 AXIS = {"labelColor": "#9aa4b2", "titleColor": "#9aa4b2", "gridColor": "#262d38", "domainColor": "#2a313c",
-        "tickColor": "#2a313c", "labelFontSize": 12, "titleFontSize": 12, "titleFontWeight": 400}
+        "tickColor": "#2a313c", "labelFontSize": 13, "titleFontSize": 13, "titleFontWeight": 400}
 
 
 def category_color(category: str, known=None) -> str:
@@ -48,7 +49,7 @@ def category_scale(categories) -> alt.Scale:
 def _style(chart):
     return (chart.configure(background="transparent")
             .configure_axis(**AXIS).configure_view(strokeWidth=0)
-            .configure_legend(labelColor=INK, titleColor="#9aa4b2", orient="bottom", labelFontSize=12))
+            .configure_legend(labelColor=INK, titleColor="#9aa4b2", orient="bottom", labelFontSize=13, titleFontSize=13, symbolSize=120))
 
 
 def _x(freq: str, domain=None) -> alt.X:
@@ -157,22 +158,31 @@ def lag_bars(lags: pd.DataFrame):
 
 def category_lanes(lanes: pd.DataFrame, freq: str, domain=None):
     """One thin curiosity line per category (views ÷ expected) on the main chart's time axis.
+    Drawn as a single chart (one row per category) so it fills the page width.
     Clicking a lane selects that category (point selection named 'lane')."""
     cats = sorted(lanes["category"].unique())
+    labels = {c: lanes.loc[lanes["category"] == c, "label"].iloc[0] for c in cats}
+    order = list(reversed(cats))  # first category at the top
+    d = lanes.copy()
+    dev = np.log(d["lift"].clip(lower=0.05))
+    span = float(dev.abs().max() or 1.0)
+    d["row"] = d["category"].map({c: i for i, c in enumerate(order)})
+    d["y"] = d["row"] + 0.5 + (dev / span * 0.42).clip(-0.45, 0.45)   # each lane's wiggle stays in its row
+    expr = " : ".join(f"datum.value == {i + 0.5} ? '{labels[c].replace(chr(39), '')}'" for i, c in enumerate(order)) + " : ''"
+    y = alt.Y("y:Q", title=None, scale=alt.Scale(domain=[0, len(order)], nice=False, zero=False),
+              axis=alt.Axis(values=[i + 0.5 for i in range(len(order))], labelExpr=expr, grid=False, ticks=False,
+                            domain=False, labelColor="#c9d1d9", labelFontSize=13, labelPadding=10))
     pick = alt.selection_point(fields=["category"], name="lane", on="click")
-    base = alt.Chart(lanes).encode(x=_x(freq, domain))
+    base = alt.Chart(d).encode(x=_x(freq, domain))
+    guide = alt.Chart(pd.DataFrame({"y": [i + 0.5 for i in range(len(order))]})).mark_rule(
+        color="#2a313c", strokeDash=[2, 3]).encode(y=y)
     line = base.mark_line(strokeWidth=2).encode(
-        y=alt.Y("lift:Q", title=None, axis=alt.Axis(labels=False, ticks=False, grid=False, domain=False)),
+        y=y, detail="category:N",
         color=alt.Color("category:N", scale=category_scale(cats), legend=None),
         tooltip=[alt.Tooltip("label:N", title="Category"), alt.Tooltip("bucket:T", format="%d %b %Y", title="Date"),
                  alt.Tooltip("lift:Q", format=".2f", title="Views ÷ expected")])
-    hit = base.mark_line(strokeWidth=14, opacity=0).encode(y="lift:Q").add_params(pick)
-    one = alt.Chart(lanes).mark_rule(color="#2a313c", strokeDash=[2, 3]).encode(y=alt.datum(1.0))
-    chart = alt.layer(one, line, hit).properties(height=34, width=780).facet(
-        row=alt.Row("label:N", title=None, header=alt.Header(labelAngle=0, labelAlign="left", labelColor="#c9d1d9",
-                                                              labelFontSize=12, labelOrient="left", labelPadding=10)),
-        spacing=4).resolve_scale(y="independent")
-    return _style(chart)
+    hit = base.mark_line(strokeWidth=16, opacity=0).encode(y=y, detail="category:N").add_params(pick)
+    return _style(alt.layer(guide, line, hit).properties(height=44 * len(order)))
 
 
 def fatigue_slope(df: pd.DataFrame, then_label: str, now_label: str):
@@ -198,7 +208,7 @@ def fatigue_slope(df: pd.DataFrame, then_label: str, now_label: str):
     for v in ends["value"]:                       # push labels up until they no longer overlap
         placed.append(max(v, placed[-1] + gap) if placed else v)
     ends["label_y"] = placed
-    labels = alt.Chart(ends).mark_text(align="left", dx=10, fontSize=12).encode(
+    labels = alt.Chart(ends).mark_text(align="left", dx=10, fontSize=13).encode(
         x=x, y="label_y:Q", text="name:N", color=color)
     lines = alt.layer(muted, lines)
     return _style(alt.layer(lines, labels).properties(height=340))
@@ -224,7 +234,7 @@ def topic_map(nodes: pd.DataFrame, links: pd.DataFrame, focus: str | None):
     cats = sorted(nodes["category"].unique())
     base = alt.Chart(nodes).encode(x=alt.X("x:Q", scale=sx, axis=axis), y=alt.Y("y:Q", scale=sy, axis=axis))
     layers.append(base.mark_circle(stroke=GROUND, strokeWidth=2).encode(
-        size=alt.Size("views:Q", scale=alt.Scale(range=[120, 1600]), legend=None),
+        size=alt.Size("views:Q", scale=alt.Scale(range=[180, 2000]), legend=None),
         color=alt.Color("category:N", scale=category_scale(cats), legend=alt.Legend(title="Category", orient="bottom", labelExpr="upper(substring(datum.label, 0, 1)) + replace(substring(datum.label, 1), '_', ' & ')")),
         opacity=alt.Opacity("alpha:Q", scale=None),
         tooltip=[alt.Tooltip("name:N", title="Topic"), alt.Tooltip("category:N"), alt.Tooltip("views:Q", format=",", title="Wikipedia views"),
@@ -232,7 +242,11 @@ def topic_map(nodes: pd.DataFrame, links: pd.DataFrame, focus: str | None):
     for bold in (False, True):  # the focused topic's label is drawn bold
         part = nodes[(nodes["entity_id"] == focus) == bold]
         if not part.empty:
-            layers.append(alt.Chart(part).mark_text(dy=-16, fontSize=12, color=INK, fontWeight="bold" if bold else "normal").encode(
-                x=alt.X("x:Q", scale=sx, axis=axis), y=alt.Y("y:Q", scale=sy, axis=axis), text="name:N",
-                opacity=alt.Opacity("alpha:Q", scale=None)))
-    return _style(alt.layer(*layers).properties(height=520))
+            weight = "bold" if bold else "normal"
+            enc = dict(x=alt.X("x:Q", scale=sx, axis=axis), y=alt.Y("y:Q", scale=sy, axis=axis), text="name:N",
+                       opacity=alt.Opacity("alpha:Q", scale=None))
+            # A halo in the background colour keeps labels readable where they cross lines or other topics.
+            layers.append(alt.Chart(part).mark_text(dy=-18, fontSize=14, fontWeight=weight, color=GROUND, stroke=GROUND,
+                                                    strokeWidth=4, strokeJoin="round").encode(**enc))
+            layers.append(alt.Chart(part).mark_text(dy=-18, fontSize=14, color=INK, fontWeight=weight).encode(**enc))
+    return _style(alt.layer(*layers).properties(height=640))

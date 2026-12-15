@@ -134,6 +134,7 @@ def closer_look(events: pd.DataFrame, unknown: pd.DataFrame, start, end, per_kin
 
 FATIGUE_MIN_BURSTS = 2        # coverage bursts needed in each 3-month window
 MAP_MIN_R = 0.3                # weakest link drawn: share of spike days in common
+MAP_ASPECT = 1.7              # map width ÷ height on a typical screen
 MAP_LINKS_PER_TOPIC = 3        # at most this many strongest links kept per topic
 SPIKE_LIFT = 1.5               # a "spike day": views at least this far above expected
 MIN_SHARED_SPIKE_DAYS = 3      # pairs need at least this many spike days in common
@@ -215,7 +216,7 @@ def _fr_layout(n: int, edges: list, rng, iterations: int) -> np.ndarray:
     pos = rng.uniform(-1, 1, size=(n, 2))
     if n == 1:
         return np.zeros((1, 2))
-    k = np.sqrt(4.0 / n)
+    k = np.sqrt(6.0 / n)          # ideal distance: a little more room than classic FR for labels
     temp = 0.2
     for _ in range(iterations):
         delta = pos[:, None, :] - pos[None, :, :]
@@ -263,13 +264,19 @@ def force_layout(nodes: list[str], links: pd.DataFrame, seed: int = 7, iteration
         local = {old: new for new, old in enumerate(g)}
         sub = [(local[i], local[j], r) for i, j, r in edges if i in local and j in local]
         pos = _fr_layout(len(g), sub, rng, iterations)
-        # Same scale on both axes keeps each group's shape; the map is about twice as wide as tall.
-        pos = pos - (pos.min(axis=0) + pos.max(axis=0)) / 2
-        span = float(np.abs(pos).max()) * 2 or 1.0
-        inner = width * 0.7
-        scale = min(inner, 0.5) / span
+        # One scale for both axes keeps each group's shape. The map is about MAP_ASPECT times wider than
+        # tall, so a step of 1 in y covers MAP_ASPECT times the screen distance of a step of 1 in x.
+        lo, hi = pos.min(axis=0), pos.max(axis=0)
+        rx, ry = hi - lo
+        limits = [0.76 * width / rx if rx > 0 else np.inf, 0.88 / (ry * MAP_ASPECT) if ry > 0 else np.inf]
+        s = min(limits) if np.isfinite(min(limits)) else 0.0
+        # A round group on a wide map may stretch sideways (at most 2×) to use the free width.
+        sx = min(limits[0], 2 * s) if s > 0 and np.isfinite(limits[0]) else s
+        mid = (lo + hi) / 2
         for old, new in local.items():
-            out[nodes[old]] = (float(left + width / 2 + pos[new, 0] * scale), float(0.5 + pos[new, 1] * scale * 2))
+            x = left + width / 2 + (pos[new, 0] - mid[0]) * sx
+            yy = 0.5 + (pos[new, 1] - mid[1]) * s * MAP_ASPECT
+            out[nodes[old]] = (float(x), float(yy))
         left += width
     return out
 

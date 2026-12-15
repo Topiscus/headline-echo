@@ -5,6 +5,13 @@ import streamlit as st
 from headline_echo.ui import data, pages
 
 st.set_page_config(page_title="headline-echo", page_icon="📰", layout="wide")
+# Wide layout, but capped: on large monitors the page stays readable instead of stretching edge to edge.
+st.html("""<style>
+  .stMainBlockContainer, .block-container { max-width: 1400px; padding-left: 2.5rem; padding-right: 2.5rem; }
+  [data-testid="stMetricValue"] { font-size: 2.1rem; }
+  [data-testid="stCaptionContainer"] { font-size: 0.9rem; }
+  button[role="tab"] p { font-size: 1rem; }
+</style>""")
 
 pages.PAGES.update({
     "main": st.Page(pages.coverage_vs_curiosity, title="Coverage vs curiosity", icon=":material/monitoring:", default=True),
