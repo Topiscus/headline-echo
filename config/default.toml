@@ -42,3 +42,42 @@ max_lag = 7                 # lead/lag analysis range in days
 [quality]
 unexplained_spike_lift = 3.0   # views this many times baseline with no coverage nearby gets flagged
 volume_shift_ratio = 3.0       # recent vs. earlier article rate change that suggests re-tagging
+
+[discover]
+# `headline-echo discover` adds Guardian topic tags that pass ALL of these rules.
+min_articles_per_week = 5     # counted articles (normal articles, roundups excluded) in the last 7 days
+surge_ratio = 3.0             # ...and at least this many times the tag's weekly average over the
+                              # previous `lookback_weeks` (0 = off: then any tag above the minimum qualifies)
+lookback_weeks = 4
+max_new_per_run = 5           # cap per run, to protect the API quota and keep the list curated
+# Broad tags that pass the numbers every week but are not topics. Rejected tags go in
+# config/discover_ignore.txt (one per line) - `headline-echo untrack` adds them there for you.
+ignore_tags = ["uk/uk", "world/world", "us-news/us-news", "australia-news/australia-news", "politics/politics",
+               "world/europe-news", "uk-news/uk-news", "business/business", "sport/sport", "football/football",
+               "culture/culture", "lifeandstyle/lifeandstyle", "environment/environment", "society/society",
+               "technology/technology", "science/science", "media/media", "commentisfree/commentisfree"]
+
+# Guardian section -> project category for automatically added topics. Unknown sections: uncategorised.
+[discover.categories]
+world = "geopolitics"
+us-news = "geopolitics"
+australia-news = "geopolitics"
+politics = "geopolitics"
+uk-news = "geopolitics"
+global-development = "geopolitics"
+technology = "technology"
+games = "technology"
+environment = "environment"
+business = "economy"
+money = "economy"
+science = "science_health"
+society = "science_health"
+sport = "culture_sport"
+football = "culture_sport"
+culture = "culture_sport"
+music = "culture_sport"
+film = "culture_sport"
+tv-and-radio = "culture_sport"
+books = "culture_sport"
+artanddesign = "culture_sport"
+stage = "culture_sport"

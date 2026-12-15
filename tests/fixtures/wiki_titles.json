@@ -2,16 +2,46 @@
   "batchcomplete": "",
   "query": {
     "normalized": [
-      {"from": "climate_change", "to": "Climate change"}
+      {
+        "from": "climate_change",
+        "to": "Climate change"
+      }
     ],
     "redirects": [
-      {"from": "AI", "to": "Artificial intelligence"}
+      {
+        "from": "AI",
+        "to": "Artificial intelligence"
+      }
     ],
     "pages": {
-      "1164": {"pageid": 1164, "ns": 0, "title": "Artificial intelligence"},
-      "5042951": {"pageid": 5042951, "ns": 0, "title": "Climate change"},
-      "21133": {"pageid": 21133, "ns": 0, "title": "NATO"},
-      "-1": {"ns": 0, "title": "Nonexistent page xyz", "missing": ""}
+      "1164": {
+        "pageid": 1164,
+        "ns": 0,
+        "title": "Artificial intelligence"
+      },
+      "5042951": {
+        "pageid": 5042951,
+        "ns": 0,
+        "title": "Climate change"
+      },
+      "21133": {
+        "pageid": 21133,
+        "ns": 0,
+        "title": "NATO"
+      },
+      "-1": {
+        "ns": 0,
+        "title": "Nonexistent page xyz",
+        "missing": ""
+      },
+      "9999": {
+        "pageid": 9999,
+        "ns": 0,
+        "title": "Mercury",
+        "pageprops": {
+          "disambiguation": ""
+        }
+      }
     }
   }
 }

@@ -58,7 +58,8 @@ def parse_title_resolution(payload: dict) -> dict[str, dict]:
     for requested in {*steps.keys(), *pages.keys()}:
         final = resolve(requested)
         page = pages.get(final, {})
-        mapping[requested] = {"canonical": final, "missing": "missing" in page or "invalid" in page}
+        mapping[requested] = {"canonical": final, "missing": "missing" in page or "invalid" in page,
+                              "disambiguation": "disambiguation" in page.get("pageprops", {})}
     return mapping
 
 
@@ -70,11 +71,13 @@ def resolve_titles(client: httpx.Client, titles: list[str]) -> dict[str, dict]:
         payload = get_json(
             client,
             ACTION_API,
-            params={"action": "query", "titles": "|".join(batch), "redirects": 1, "format": "json"},
+            params={"action": "query", "titles": "|".join(batch), "redirects": 1, "format": "json",
+                    "prop": "pageprops", "ppprop": "disambiguation"},
         )
         mapping = parse_title_resolution(payload)
         for title in batch:
             spaced = title.replace("_", " ")
             info = mapping.get(title) or mapping.get(spaced) or {"canonical": spaced, "missing": True}
-            result[title] = {"canonical": info["canonical"].replace(" ", "_"), "missing": info["missing"]}
+            result[title] = {"canonical": info["canonical"].replace(" ", "_"), "missing": info["missing"],
+                             "disambiguation": info.get("disambiguation", False)}
     return result

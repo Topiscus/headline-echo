@@ -36,6 +36,18 @@ one event. Thresholds are per topic, so a heavily covered topic needs a bigger s
 
 Category and topic figures are **medians** across bursts, so single extreme events do not dominate.
 
+## Topic discovery
+
+`headline-echo discover` (also the first step of `weekly`) scans everything the Guardian published
+in the last 7 days and adds a topic tag automatically only when it passes all of these rules:
+at least 5 counted articles that week; at least 3× its weekly average over the previous 4 weeks
+(a surge, so ever-present tags are skipped); a topic tag, not a series or a whole section; a
+matching English Wikipedia article that is not a disambiguation page. At most 5 topics are added
+per run. Automatically added topics are marked `added_by = discover <date>`, get a category from
+their Guardian section (people-type topics land in the section's category; fix by hand if needed),
+and are backfilled from the start date. The surge check counts all content types, so it is
+slightly stricter than the weekly count.
+
 ## Lead/lag
 
 For each topic: correlation (Spearman) between *unusual coverage* (articles minus their own

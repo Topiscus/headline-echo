@@ -39,7 +39,9 @@ synthetic data. Requires [uv](https://docs.astral.sh/uv/).
 5. `uv run headline-echo update` — fetches data, builds metrics, prints a quality report.
 6. `uv run headline-echo ui` — opens the dashboard.
 
-Run `update` weekly; it fetches only what is new.
+Each week, run `uv run headline-echo weekly`: it first adds Guardian topics that are taking off
+(rules in `[discover]`, `config/default.toml`), then fetches only what is new for every topic.
+Preview discovery with `discover --dry-run`; remove a wrong pick with `untrack <entity_id>`.
 
 ## How it works
 

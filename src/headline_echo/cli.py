@@ -6,7 +6,13 @@ Pipeline
     uv run headline-echo metrics           rebuild metrics + quality report without fetching
     uv run headline-echo status            show watermarks and recent errors
 
+Weekly routine
+    uv run headline-echo weekly            discover new topics, then update everything
+
 Entities
+    uv run headline-echo discover          add Guardian topics that are taking off (rules: [discover] in config)
+    uv run headline-echo discover --dry-run   show what would be added, change nothing
+    uv run headline-echo untrack <id>      stop tracking a topic and never re-add it
     uv run headline-echo check-entities    validate titles and tags, suggest missing tags
     uv run headline-echo tags nato         look up Guardian tag IDs
     uv run headline-echo reset guardian    delete a source's data so it backfills again
@@ -25,7 +31,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from headline_echo import demo, entities_check, ingest, metrics, quality, storage, transform
+from headline_echo import demo, discover, entities_check, ingest, metrics, quality, storage, transform
 from headline_echo.config import ROOT, load_entities, load_settings
 from headline_echo.sources import guardian
 
@@ -109,6 +115,12 @@ def main() -> None:
     sub.add_parser("metrics", help="rebuild metrics and quality report from stored data")
     sub.add_parser("status")
     sub.add_parser("check-entities", help="validate Wikipedia titles and Guardian tags")
+    disc = sub.add_parser("discover", help="add Guardian topics that are taking off")
+    disc.add_argument("--dry-run", action="store_true", help="show what would be added, change nothing")
+    untrack = sub.add_parser("untrack", help="stop tracking a topic and keep discovery from re-adding it")
+    untrack.add_argument("entity_id")
+    weekly = sub.add_parser("weekly", help="discover new topics, then update everything")
+    weekly.add_argument("--no-discover", action="store_true", help="only update existing topics")
     tags = sub.add_parser("tags", help="search Guardian tag IDs")
     tags.add_argument("text", nargs="+")
     reset = sub.add_parser("reset", help="delete one source's data and watermarks")
@@ -124,6 +136,14 @@ def main() -> None:
     try:
         if args.command == "tags":  # commands that need no database
             cmd_tags(settings, " ".join(args.text))
+            return
+        if args.command == "discover":
+            discover.print_report(discover.run(settings, dry_run=args.dry_run))
+            return
+        if args.command == "untrack":
+            tag = discover.untrack(settings, args.entity_id)
+            print(f"Stopped tracking {args.entity_id}." + (f" Tag {tag} added to {discover.IGNORE_FILE}." if tag else ""))
+            print("Run `headline-echo metrics` to remove it from the dashboard. Its stored data is kept.")
             return
         if args.command == "check-entities":
             issues = entities_check.print_report(entities_check.check(settings))
@@ -143,6 +163,15 @@ def main() -> None:
                 cmd_init(con, settings)
             elif args.command == "update":
                 cmd_update(con, settings, args.source or ["wikipedia", "guardian"])
+            elif args.command == "weekly":
+                if not args.no_discover:
+                    print("== Discovering new topics ==")
+                    try:
+                        discover.print_report(discover.run(settings))
+                    except Exception as exc:  # discovery must never block the regular update
+                        print(f"Discovery skipped: {exc}")
+                print("\n== Updating all topics ==")
+                cmd_update(con, settings, ["wikipedia", "guardian"])
             elif args.command == "metrics":
                 storage.init_schema(con)
                 rebuild(con, settings)

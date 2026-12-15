@@ -19,6 +19,7 @@ def test_title_resolution_follows_normalisation_and_redirects():
     assert mapping["climate_change"]["canonical"] == "Climate change"
     assert mapping["Nonexistent page xyz"]["missing"]
     assert not mapping["NATO"]["missing"]
+    assert mapping["Mercury"]["disambiguation"] and not mapping["NATO"]["disambiguation"]
 
 
 def test_entity_label_falls_back_to_title():
