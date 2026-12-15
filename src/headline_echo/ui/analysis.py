@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from headline_echo.ui.periods import Period, bucket_of, pct_change
@@ -127,3 +128,158 @@ def closer_look(events: pd.DataFrame, unknown: pd.DataFrame, start, end, per_kin
                       "metric": f"Views at least 1.5× normal for {int(e.lead_days)} day{'s' if e.lead_days > 1 else ''} before the first article",
                       "question": "People were looking this up before the Guardian covered it. Where did the interest start?"})
     return cards
+
+
+# ---------------------------------------------------------------- v3: patterns over all data
+
+FATIGUE_MIN_BURSTS = 2        # coverage bursts needed in each 3-month window
+MAP_MIN_R = 0.3                # weakest link drawn: share of spike days in common
+MAP_LINKS_PER_TOPIC = 3        # at most this many strongest links kept per topic
+SPIKE_LIFT = 1.5               # a "spike day": views at least this far above expected
+MIN_SHARED_SPIKE_DAYS = 3      # pairs need at least this many spike days in common
+
+
+def extra_views_per_article(events: pd.DataFrame) -> float:
+    """Median extra Wikipedia views per Guardian article across coverage bursts. NaN without bursts."""
+    vals = events["amplification"].dropna() if not events.empty else pd.Series(dtype=float)
+    return float(vals.median()) if len(vals) else float("nan")
+
+
+def fatigue(events: pd.DataFrame, last_day, min_bursts: int = FATIGUE_MIN_BURSTS) -> pd.DataFrame:
+    """Per topic: median extra views per article of its coverage bursts in the last 3 complete months
+    vs the 3 months before. Falling = each new burst of coverage draws fewer readers to look it up."""
+    last = pd.Timestamp(last_day)
+    month_end = last if (last + pd.Timedelta(days=1)).day == 1 else last.replace(day=1) - pd.Timedelta(days=1)
+    now_start = (month_end + pd.Timedelta(days=1)) - pd.DateOffset(months=3)
+    then_start = now_start - pd.DateOffset(months=3)
+    rows = []
+    if not events.empty:
+        for (entity_id, name, category), g in events.groupby(["entity_id", "name", "category"]):
+            then = g[(g["start_day"] >= then_start) & (g["start_day"] < now_start)]
+            now = g[(g["start_day"] >= now_start) & (g["start_day"] <= month_end)]
+            if len(then) < min_bursts or len(now) < min_bursts:
+                continue
+            # Clipped at 0: a burst that drew no extra readers counts as zero response, not a negative one.
+            a, b = max(then["amplification"].median(), 0.0), max(now["amplification"].median(), 0.0)
+            change = (b - a) / a * 100 if a and a > 0 else float("nan")
+            rows.append({"entity_id": entity_id, "name": name, "category": category, "then": a, "now": b, "change": change,
+                         "bursts": len(then) + len(now)})
+    out = pd.DataFrame(rows, columns=["entity_id", "name", "category", "then", "now", "change", "bursts"])
+    out.attrs["windows"] = (then_start, now_start - pd.Timedelta(days=1), now_start, month_end)
+    return out.dropna(subset=["change"]).sort_values("change").reset_index(drop=True)
+
+
+def topic_correlations(daily: pd.DataFrame, spike_lift: float = SPIKE_LIFT, min_days: int = MIN_SHARED_SPIKE_DAYS) -> pd.DataFrame:
+    """How often two topics spike together, beyond chance.
+
+    For the topic with fewer spike days: the share of its spike days that fall within a day of the
+    other topic's spikes, after removing what independent topics would share by coincidence
+    (column r, 0..1; column days = spike days actually in common)."""
+    wide = daily.pivot_table(index="day", columns="entity_id", values="lift")
+    if wide.empty:
+        return pd.DataFrame(columns=["a", "b", "r", "days"])
+    wide = wide.reindex(pd.date_range(wide.index.min(), wide.index.max(), freq="D"))
+    spikes = (wide >= spike_lift).fillna(False)
+    near = spikes | spikes.shift(1, fill_value=False) | spikes.shift(-1, fill_value=False)
+    s, n = spikes.to_numpy(dtype=float), near.to_numpy(dtype=float)
+    together = s.T @ n                        # [i, j]: spike days of i within a day of a spike of j
+    counts, near_share = s.sum(axis=0), n.mean(axis=0)
+    ids = list(wide.columns)
+    rows = []
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            small, other = (i, j) if counts[i] <= counts[j] else (j, i)
+            if counts[small] == 0:
+                continue
+            shared = together[small, other]
+            expected = counts[small] * near_share[other]          # coincidences if independent
+            if shared < min_days or counts[small] - expected <= 0:
+                continue
+            score = (shared - expected) / (counts[small] - expected)
+            if score > 0:
+                rows.append({"a": ids[i], "b": ids[j], "r": float(min(score, 1.0)), "days": int(shared)})
+    return pd.DataFrame(rows, columns=["a", "b", "r", "days"]).sort_values("r", ascending=False).reset_index(drop=True)
+
+
+def select_links(pairs: pd.DataFrame, min_r: float = MAP_MIN_R, per_topic: int = MAP_LINKS_PER_TOPIC) -> pd.DataFrame:
+    """Each topic keeps its strongest links above min_r (at most per_topic); the union is drawn."""
+    strong = pairs[pairs["r"] >= min_r]
+    keep = set()
+    for topic in pd.unique(strong[["a", "b"]].values.ravel()):
+        mine = strong[(strong["a"] == topic) | (strong["b"] == topic)].head(per_topic)
+        keep.update(mine.index)
+    return strong.loc[sorted(keep)].sort_values("r", ascending=False).reset_index(drop=True)
+
+
+def _fr_layout(n: int, edges: list, rng, iterations: int) -> np.ndarray:
+    pos = rng.uniform(-1, 1, size=(n, 2))
+    if n == 1:
+        return np.zeros((1, 2))
+    k = np.sqrt(4.0 / n)
+    temp = 0.2
+    for _ in range(iterations):
+        delta = pos[:, None, :] - pos[None, :, :]
+        dist = np.linalg.norm(delta, axis=2) + 1e-9
+        disp = (delta / dist[..., None] * (k * k / dist)[..., None]).sum(axis=1)
+        for i, j, r in edges:
+            d = pos[i] - pos[j]
+            dl = np.linalg.norm(d) + 1e-9
+            force = d / dl * (dl * dl / k) * (0.5 + r)
+            disp[i] -= force
+            disp[j] += force
+        length = np.linalg.norm(disp, axis=1) + 1e-9
+        pos += disp / length[:, None] * np.minimum(length, temp)[:, None]
+        temp = max(temp * 0.985, 0.005)
+    return pos
+
+
+def force_layout(nodes: list[str], links: pd.DataFrame, seed: int = 7, iterations: int = 400) -> dict[str, tuple[float, float]]:
+    """Deterministic Fruchterman-Reingold layout: linked topics attract (stronger links pull harder),
+    all topics repel. Each group of connected topics gets its own column of the map, sized by its
+    number of topics, so separate groups never pile up in one corner. Positions are in 0..1."""
+    if not nodes:
+        return {}
+    rng = np.random.default_rng(seed)
+    index = {t: i for i, t in enumerate(nodes)}
+    edges = [(index[a], index[b], r) for a, b, r in links[["a", "b", "r"]].itertuples(index=False) if a in index and b in index]
+    parent = list(range(len(nodes)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i, j, _ in edges:
+        parent[root(i)] = root(j)
+    groups: dict[int, list[int]] = {}
+    for i in range(len(nodes)):
+        groups.setdefault(root(i), []).append(i)
+    ordered = sorted(groups.values(), key=lambda g: (-len(g), min(g)))
+    total = sum(len(g) + 1 for g in ordered)
+    out: dict[str, tuple[float, float]] = {}
+    left = 0.0
+    for g in ordered:
+        width = (len(g) + 1) / total
+        local = {old: new for new, old in enumerate(g)}
+        sub = [(local[i], local[j], r) for i, j, r in edges if i in local and j in local]
+        pos = _fr_layout(len(g), sub, rng, iterations)
+        # Same scale on both axes keeps each group's shape; the map is about twice as wide as tall.
+        pos = pos - (pos.min(axis=0) + pos.max(axis=0)) / 2
+        span = float(np.abs(pos).max()) * 2 or 1.0
+        inner = width * 0.7
+        scale = min(inner, 0.5) / span
+        for old, new in local.items():
+            out[nodes[old]] = (float(left + width / 2 + pos[new, 0] * scale), float(0.5 + pos[new, 1] * scale * 2))
+        left += width
+    return out
+
+
+def covered_but_quiet(rows: pd.DataFrame, period_days: int) -> dict | None:
+    """Among well-covered topics in the period (about 5+ articles a week), the one curiosity moved least."""
+    if rows.empty:
+        return None
+    covered = rows[rows["articles"] >= max(5, period_days * 0.7)].dropna(subset=["lift"])
+    if covered.empty:
+        return None
+    r = covered.sort_values("lift").iloc[0]
+    return {"entity_id": r["entity_id"], "name": r["name"], "articles": int(r["articles"]), "lift": float(r["lift"])}

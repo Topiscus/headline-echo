@@ -156,3 +156,31 @@ def search_url(query_text: str) -> str:
 
     template = load_settings().get("ui", {}).get("search_url", "https://duckduckgo.com/?q={query}")
     return template.replace("{query}", quote_plus(query_text))
+
+
+def shared_articles() -> pd.DataFrame:
+    """How many stored Guardian articles each pair of topics shares (the same article under both tags)."""
+    return query("""
+        SELECT least(a.entity_id, b.entity_id) AS a, greatest(a.entity_id, b.entity_id) AS b, count(*) AS shared
+        FROM raw_guardian a JOIN raw_guardian b ON a.article_id = b.article_id AND a.entity_id < b.entity_id
+        GROUP BY ALL
+    """)
+
+
+def nearest_articles(entity_id: str, first_day, last_day) -> list[dict]:
+    """The closest counted Guardian article before first_day and after last_day for a topic."""
+    where, params = _article_filter()
+    out = []
+    for op, order, day in (("<", "DESC", first_day), (">", "ASC", last_day)):
+        df = query(f"""
+            SELECT CAST(published_at AS DATE) AS day, web_title AS headline, web_url AS url
+            FROM raw_guardian
+            WHERE entity_id = ? AND CAST(published_at AS DATE) {op} ? AND web_title IS NOT NULL AND {where}
+            ORDER BY published_at {order} LIMIT 1
+        """, (entity_id, pd.Timestamp(day).date(), *params))
+        if not df.empty:
+            r = df.iloc[0].to_dict()
+            gap = abs((pd.Timestamp(r["day"]) - pd.Timestamp(day)).days)
+            r["when"] = f"{gap} day{'s' if gap != 1 else ''} {'before' if op == '<' else 'after'} · {pd.Timestamp(r['day']):%d %b %Y}"
+            out.append(r)
+    return out

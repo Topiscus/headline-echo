@@ -42,7 +42,14 @@ def synthetic_frames(days: int = 365, entities_per_category: int = 3, seed: int 
     weekday = calendar.day_of_week.to_numpy()
 
     entities, pageviews, articles = [], [], []
+    # Stories shared by the topics of one category (covered together), and one link the public
+    # makes without shared coverage (technology 1 + economy 1), so the topic map has structure.
+    shared_days = {c: sorted(rng.choice(np.arange(30, days - 20), 7, replace=False)) for c in SYNTHETIC_CATEGORIES}
+    public_link_days = sorted(rng.choice(np.arange(30, days - 20), 6, replace=False))
+    # Attention fatigue / growth: per-article response changes linearly over the year
+    drift = {"geopolitics": (1.5, 0.5), "people": (1.3, 0.8), "technology": (0.6, 1.5)}
     for category, (base, bg_rate, amp, decay, led_share) in SYNTHETIC_CATEGORIES.items():
+        trend_amp = np.linspace(*drift.get(category, (1.0, 1.0)), days)
         for k in range(1, entities_per_category + 1):
             entity_id = f"demo_{category}_{k}"
             label = f"{category.replace('_', ' ').title()} topic {k} (synthetic)"
@@ -59,17 +66,34 @@ def synthetic_frames(days: int = 365, entities_per_category: int = 3, seed: int 
                 length = int(rng.integers(1, 4))
                 burst = rng.integers(4, 18, length).astype(float)
                 daily_articles[start : start + length] += burst[: max(0, min(length, days - start))]
-                total = burst.sum() * amp * rng.lognormal(0, 0.4)
+                total = burst.sum() * amp * trend_amp[start] * rng.lognormal(0, 0.4)
                 t = np.arange(days - start)
                 views[start:] += total * (1 - np.exp(-1 / decay)) * np.exp(-t / decay)
                 if rng.random() < led_share:  # curiosity rises before the coverage starts
                     pre = min(start, 3)
                     views[start - pre : start] += total * 0.15 * np.linspace(0.3, 1, pre)
 
+            shared_articles = {}
+            for start in shared_days[category]:
+                if rng.random() < 0.85:
+                    n = int(rng.integers(4, 10))
+                    shared_articles[start] = n
+                    total = n * amp * trend_amp[start] * rng.lognormal(0, 0.3)
+                    t = np.arange(days - start)
+                    views[start:] += total * (1 - np.exp(-1 / decay)) * np.exp(-t / decay)
+            if (category, k) in {("technology", 1), ("economy", 1)}:
+                for start in public_link_days:
+                    views[start : start + 2] *= rng.uniform(1.8, 2.6)
+
             if category == "technology" and k == 1:  # one unexplained spike for the quality check
                 views[days // 2] *= 6
                 daily_articles[days // 2 - 3 : days // 2 + 4] = 0
 
+            for start, n in shared_articles.items():
+                for i in range(n):
+                    articles.append({"article_id": f"synthetic/shared/{category}/{calendar[start].date()}/{i}", "entity_id": entity_id,
+                                     "web_title": f"Synthetic story covering several {category.replace('_', ' ')} topics #{i + 1}",
+                                     "published_at": calendar[start] + pd.Timedelta(hours=8), "content_type": "article"})
             for d, (v, a) in enumerate(zip(views, daily_articles)):
                 pageviews.append({"entity_id": entity_id, "wiki_title": entity_id, "day": calendar[d].date(), "views": int(v)})
                 for i in range(int(a)):

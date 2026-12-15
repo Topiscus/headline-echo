@@ -150,3 +150,89 @@ def lag_bars(lags: pd.DataFrame):
         color=alt.Color("side:N", title=None, scale=alt.Scale(domain=["after coverage", "before coverage"], range=[VIEWS, MUTED])),
         tooltip=[alt.Tooltip("lag:O", title="Lag (days)"), alt.Tooltip("corr:Q", format=".3f", title="Correlation")],
     ).properties(height=230))
+
+
+# ---------------------------------------------------------------- v3 visuals
+
+
+def category_lanes(lanes: pd.DataFrame, freq: str, domain=None):
+    """One thin curiosity line per category (views ÷ expected) on the main chart's time axis.
+    Clicking a lane selects that category (point selection named 'lane')."""
+    cats = sorted(lanes["category"].unique())
+    pick = alt.selection_point(fields=["category"], name="lane", on="click")
+    base = alt.Chart(lanes).encode(x=_x(freq, domain))
+    line = base.mark_line(strokeWidth=2).encode(
+        y=alt.Y("lift:Q", title=None, axis=alt.Axis(labels=False, ticks=False, grid=False, domain=False)),
+        color=alt.Color("category:N", scale=category_scale(cats), legend=None),
+        tooltip=[alt.Tooltip("label:N", title="Category"), alt.Tooltip("bucket:T", format="%d %b %Y", title="Date"),
+                 alt.Tooltip("lift:Q", format=".2f", title="Views ÷ expected")])
+    hit = base.mark_line(strokeWidth=14, opacity=0).encode(y="lift:Q").add_params(pick)
+    one = alt.Chart(lanes).mark_rule(color="#2a313c", strokeDash=[2, 3]).encode(y=alt.datum(1.0))
+    chart = alt.layer(one, line, hit).properties(height=34, width=780).facet(
+        row=alt.Row("label:N", title=None, header=alt.Header(labelAngle=0, labelAlign="left", labelColor="#c9d1d9",
+                                                              labelFontSize=12, labelOrient="left", labelPadding=10)),
+        spacing=4).resolve_scale(y="independent")
+    return _style(chart)
+
+
+def fatigue_slope(df: pd.DataFrame, then_label: str, now_label: str):
+    """Slope chart: extra views per article, three months before vs the last three months."""
+    if "highlight" not in df:
+        df = df.assign(highlight=True)
+    long = pd.concat([df.assign(when=then_label, value=df["then"]), df.assign(when=now_label, value=df["now"])])
+    order = [then_label, now_label]
+    x = alt.X("when:N", title=None, sort=order, axis=alt.Axis(labelAngle=0, labelFontSize=12), scale=alt.Scale(padding=0.15))
+    color = alt.Color("category:N", scale=category_scale(df["category"]), legend=None)
+    tip = [alt.Tooltip("name:N", title="Topic"), alt.Tooltip("then:Q", format=",.0f", title=then_label),
+           alt.Tooltip("now:Q", format=",.0f", title=now_label), alt.Tooltip("change:Q", format="+.0f", title="Change %"),
+           alt.Tooltip("bursts:Q", title="Bursts compared")]
+    # Only the topics named in the lists beside the chart are coloured and labelled; the rest stay grey.
+    hl = long[long["highlight"]]
+    muted = alt.Chart(long[~long["highlight"]]).mark_line(strokeWidth=1.2, color="#3a4350", point=alt.OverlayMarkDef(size=16, color="#3a4350")).encode(
+        x=x, y=alt.Y("value:Q", title="Extra views per article", axis=alt.Axis(format="~s")), detail="name:N", tooltip=tip)
+    lines = alt.Chart(hl).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=40)).encode(
+        x=x, y="value:Q", color=color, detail="name:N", tooltip=tip)
+    ends = hl[hl["when"] == now_label].sort_values("value").copy()
+    gap = (long["value"].max() - long["value"].min() or 1) * 0.045   # about one text line at 340 px
+    placed = []
+    for v in ends["value"]:                       # push labels up until they no longer overlap
+        placed.append(max(v, placed[-1] + gap) if placed else v)
+    ends["label_y"] = placed
+    labels = alt.Chart(ends).mark_text(align="left", dx=10, fontSize=12).encode(
+        x=x, y="label_y:Q", text="name:N", color=color)
+    lines = alt.layer(muted, lines)
+    return _style(alt.layer(lines, labels).properties(height=340))
+
+
+def topic_map(nodes: pd.DataFrame, links: pd.DataFrame, focus: str | None):
+    """Topics placed by how their curiosity moves together. Solid grey: covered together by the Guardian;
+    dashed amber: a public link only. Clicking a topic selects it (point selection named 'topic')."""
+    axis = alt.Axis(labels=False, ticks=False, grid=False, domain=False, title=None)
+    sx, sy = alt.Scale(domain=[-0.08, 1.08]), alt.Scale(domain=[-0.1, 1.08])
+    layers = []
+    for covered, color, dash in ((True, "#8b96a5", []), (False, COVERAGE, [5, 4])):
+        part = links[links["covered"] == covered]
+        if part.empty:
+            continue
+        layers.append(alt.Chart(part).mark_rule(strokeDash=dash, color=color).encode(
+            x=alt.X("x:Q", scale=sx, axis=axis), y=alt.Y("y:Q", scale=sy, axis=axis), x2="x2:Q", y2="y2:Q",
+            strokeWidth=alt.StrokeWidth("r:Q", scale=alt.Scale(domain=[0.3, 1.0], range=[1.2, 6]), legend=None),
+            opacity=alt.Opacity("alpha:Q", scale=None),
+            tooltip=[alt.Tooltip("pair:N", title="Pair"), alt.Tooltip("r:Q", format=".0%", title="Spike days shared"),
+                     alt.Tooltip("days:Q", title="Days in common"), alt.Tooltip("shared:Q", title="Shared Guardian articles")]))
+    pick = alt.selection_point(fields=["entity_id"], name="topic", on="click")
+    cats = sorted(nodes["category"].unique())
+    base = alt.Chart(nodes).encode(x=alt.X("x:Q", scale=sx, axis=axis), y=alt.Y("y:Q", scale=sy, axis=axis))
+    layers.append(base.mark_circle(stroke=GROUND, strokeWidth=2).encode(
+        size=alt.Size("views:Q", scale=alt.Scale(range=[120, 1600]), legend=None),
+        color=alt.Color("category:N", scale=category_scale(cats), legend=alt.Legend(title="Category", orient="bottom", labelExpr="upper(substring(datum.label, 0, 1)) + replace(substring(datum.label, 1), '_', ' & ')")),
+        opacity=alt.Opacity("alpha:Q", scale=None),
+        tooltip=[alt.Tooltip("name:N", title="Topic"), alt.Tooltip("category:N"), alt.Tooltip("views:Q", format=",", title="Wikipedia views"),
+                 alt.Tooltip("links:Q", title="Links on map")]).add_params(pick))
+    for bold in (False, True):  # the focused topic's label is drawn bold
+        part = nodes[(nodes["entity_id"] == focus) == bold]
+        if not part.empty:
+            layers.append(alt.Chart(part).mark_text(dy=-16, fontSize=12, color=INK, fontWeight="bold" if bold else "normal").encode(
+                x=alt.X("x:Q", scale=sx, axis=axis), y=alt.Y("y:Q", scale=sy, axis=axis), text="name:N",
+                opacity=alt.Opacity("alpha:Q", scale=None)))
+    return _style(alt.layer(*layers).properties(height=520))

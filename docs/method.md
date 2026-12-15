@@ -55,6 +55,22 @@ For each topic: correlation (Spearman) between *unusual coverage* (articles minu
 Using deviations rather than raw counts removes shared trends and weekly rhythms, which otherwise
 make every lag look correlated.
 
+## Patterns tab
+
+**Attention fatigue.** For each topic, the median *extra views per article* of its coverage
+bursts in the last three complete months, compared with the three months before. A burst that drew
+no extra readers counts as 0 (negative values are clipped), so a change of −100% means recent bursts
+drew no extra readers at all. A topic needs at least 2 bursts in each window. Few bursts make
+this noisy: read it as a prompt, not a measurement.
+
+**Topics that move together.** A *spike day* is a day with views at least 1.5× expected. For a
+pair of topics, take the topic with fewer spike days and count how many of them fall within a day of
+a spike of the other topic. Subtract the number expected by coincidence if the two were unrelated,
+and divide by what remains possible; the result is 0–100%. Links need at least 3 days in common and
+30% or more, and each topic keeps only its 3 strongest. A solid line means the Guardian also tagged
+the two topics on the same articles; a dashed line means the link exists only in public curiosity.
+Spiking together does not show that one causes the other: a third event usually drives both.
+
 ## Limits — read before drawing conclusions
 
 - **Association, not cause.** A real-world event usually drives both coverage and curiosity.
