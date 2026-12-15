@@ -43,6 +43,11 @@ max_lag = 7                 # lead/lag analysis range in days
 unexplained_spike_lift = 3.0   # views this many times baseline with no coverage nearby gets flagged
 volume_shift_ratio = 3.0       # recent vs. earlier article rate change that suggests re-tagging
 
+[ui]
+# Web search used by "search the web for this date" links. {query} is replaced. Google News, for example:
+# search_url = "https://news.google.com/search?q={query}"
+search_url = "https://duckduckgo.com/?q={query}"
+
 [discover]
 # `headline-echo discover` adds Guardian topic tags that pass ALL of these rules.
 min_articles_per_week = 5     # counted articles (normal articles, roundups excluded) in the last 7 days

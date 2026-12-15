@@ -98,7 +98,7 @@ def _article_filter() -> tuple[str, tuple]:
 def daily_all() -> pd.DataFrame:
     """Every tag's daily views, expected views and articles, with name, category and tag ID."""
     df = query("""
-        SELECT b.entity_id, coalesce(e.display_name, b.entity_id) AS name,
+        SELECT b.entity_id, coalesce(e.display_name, b.entity_id) AS name, e.wiki_title,
                coalesce(e.category, 'uncategorised') AS category,
                coalesce(nullif(e.guardian_tag, ''), 'query: ' || coalesce(e.guardian_query, '')) AS tag,
                b.day, b.views, b.baseline, b.lift, b.articles
@@ -145,3 +145,14 @@ def lag_profile(category: str | None = None, entity_id: str | None = None) -> pd
     elif category:
         df = df[df["category"] == category]
     return df.groupby("lag", as_index=False)["corr"].median()
+
+
+def entity_summary() -> pd.DataFrame:
+    return query("SELECT entity_id, median_decay_days, n_events FROM entity_summary")
+
+
+def search_url(query_text: str) -> str:
+    from urllib.parse import quote_plus
+
+    template = load_settings().get("ui", {}).get("search_url", "https://duckduckgo.com/?q={query}")
+    return template.replace("{query}", quote_plus(query_text))

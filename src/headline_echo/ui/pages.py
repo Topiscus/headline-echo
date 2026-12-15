@@ -50,11 +50,15 @@ def _require_metrics() -> bool:
 
 
 def _period():
-    if "period" not in st.session_state or st.session_state.period not in PERIODS:
-        st.session_state.period = DEFAULT_PERIOD
+    """Time-range switch shared by all pages. Streamlit drops widget state on page changes,
+    so the choice is mirrored in a plain session key and restored."""
+    if st.session_state.get("period") not in PERIODS:
+        st.session_state.period = st.session_state.get("_period", DEFAULT_PERIOD)
     st.segmented_control("Time range", list(PERIODS), format_func=lambda k: PERIODS[k].label, key="period",
                          label_visibility="collapsed")
-    return PERIODS[st.session_state.period or DEFAULT_PERIOD]
+    choice = st.session_state.period or st.session_state.get("_period", DEFAULT_PERIOD)
+    st.session_state._period = choice
+    return PERIODS[choice]
 
 
 def _link(name: str, label: str, **kw) -> None:
@@ -75,21 +79,61 @@ def _with_headlines(marks: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _kpi(col, label: str, value: str, delta: str | None = None, help: str | None = None, delta_color: str = "normal"):
+    col.metric(label, value, delta=delta, help=help, border=True, delta_color=delta_color)
+
+
+# ------------------------------------------------------------------ shared v2 pieces
+
+KIND_BADGE = {"unknown": ":gray-background[? No coverage found]",
+              "lasting": ":blue-background[Lasting interest]",
+              "first": ":orange-background[Curiosity came first]"}
+
+
+def _research_links(row, day=None) -> list[tuple[str, str]]:
+    from urllib.parse import quote
+
+    title = quote(str(row["wiki_title"] or row["name"]).replace(" ", "_"))
+    links = []
+    if day is not None:
+        links.append(("Search the web for this date", data.search_url(f"{row['name']} {pd.Timestamp(day):%d %B %Y}")))
+    links += [("Wikipedia article", f"https://en.wikipedia.org/wiki/{title}"),
+              ("Edit history", f"https://en.wikipedia.org/w/index.php?title={title}&action=history")]
+    tag = str(row["tag"])
+    if tag and not tag.startswith("query:"):
+        links.append(("Guardian topic page", f"https://www.theguardian.com/{tag}"))
+    return links
+
+
+def _marks(ev: pd.DataFrame, unknown: pd.DataFrame, series: pd.DataFrame, period, start, end, max_bursts: int) -> pd.DataFrame:
+    bursts = _with_headlines(analysis.select_spikes(ev, start, end, max_bursts))
+    unknown = unknown.assign(color=charts.UNKNOWN) if not unknown.empty else unknown
+    marks = analysis.combine_marks(bursts, unknown)
+    return analysis.place_marks(marks, series, period.freq) if not marks.empty else marks
+
+
 def _spike_list(marks: pd.DataFrame, show_tag: bool) -> None:
     if marks.empty:
-        st.caption("No coverage bursts peak in this period.")
+        st.caption("No coverage bursts or unexplained spikes in this period.")
         return
     lines = []
     for m in marks.itertuples():
-        head = f"[{_md_escape(m.headline)}]({m.url})" if m.url else _md_escape(m.headline)
         tag = f" · {_md_escape(m.name)}" if show_tag else ""
-        lines.append(f"**{m.n}** &nbsp; {pd.Timestamp(m.mark_day):%d %b %Y}{tag} — {head} &nbsp; "
-                     f":blue[**{m.peak_lift:.2f}×**]")
+        day = pd.Timestamp(m.mark_day)
+        if m.kind == "unknown":
+            search = data.search_url(f"{m.name} {day:%d %B %Y}")
+            story = f":gray[No Guardian coverage found] · [search the web for this date ↗]({search})"
+        else:
+            story = f"[{_md_escape(m.headline)}]({m.url})" if m.url else _md_escape(m.headline)
+        lines.append(f"**{m.label}** &nbsp; {day:%d %b %Y}{tag} — {story} &nbsp; :blue[**{m.peak_lift:.2f}×**]")
     st.markdown("  \n".join(lines))
 
 
-def _kpi(col, label: str, value: str, delta: str | None = None, help: str | None = None, delta_color: str = "normal"):
-    col.metric(label, value, delta=delta, help=help, border=True, delta_color=delta_color)
+def _open_tag_button(entity_id: str, key: str) -> None:
+    if st.button("Open tag →", key=key):
+        st.session_state.entity = entity_id
+        if "tags" in PAGES:
+            st.switch_page(PAGES["tags"])
 
 
 # ------------------------------------------------------------------ main page
@@ -105,16 +149,15 @@ def coverage_vs_curiosity() -> None:
 
     head, ctrl = st.columns([3, 2], vertical_alignment="bottom")
     with head:
-        st.caption(f"THE GUARDIAN × ENGLISH WIKIPEDIA · {data.data_label().upper()}")
         st.title("Does coverage move curiosity?")
     with ctrl:
         period = _period()
-
     cats = sorted(daily["category"].unique())
     if st.session_state.get("cat") not in ["all", *cats]:
-        st.session_state.cat = "all"
+        st.session_state.cat = st.session_state.get("_cat", "all") if st.session_state.get("_cat", "all") in ["all", *cats] else "all"
     st.pills("Category", ["all", *cats], format_func=_cat_label, key="cat", label_visibility="collapsed")
     cat = st.session_state.cat or "all"
+    st.session_state._cat = cat
 
     scope = daily if cat == "all" else daily[daily["category"] == cat]
     ev = events if cat == "all" else events[events["category"] == cat]
@@ -123,94 +166,98 @@ def coverage_vs_curiosity() -> None:
     domain = x_domain(period, start, end)
     totals = scope.groupby("day", as_index=False).agg(views=("views", "sum"), baseline=("baseline", lambda s: s.sum(min_count=1)),
                                                       articles=("articles", "sum"))
-    series = bucket_series(totals, period, start, end)
-    prev = bucket_series(totals, period, p_start, p_end)
+    series, prev = bucket_series(totals, period, start, end), bucket_series(totals, period, p_start, p_end)
+    unknown = analysis.unexplained_spikes(scope, start, end)
+    entities = scope.drop_duplicates("entity_id").set_index("entity_id")
 
     arts, views = series["articles"].sum(), series["views"].sum()
     lift = views / series["baseline"].sum() if series["baseline"].sum() else None
     prev_lift = prev["views"].sum() / prev["baseline"].sum() if not prev.empty and prev["baseline"].sum() else None
-    in_window = ev[(ev["start_day"] >= start) & (ev["start_day"] <= end)]
-    k1, k2, k3, k4 = st.columns(4)
     d_a = pct_change(arts, prev["articles"].sum()) if compare else None
     d_v = pct_change(views, prev["views"].sum()) if compare else None
+    k1, k2, k3, k4 = st.columns(4)
     _kpi(k1, "Guardian articles", f"{arts:,.0f}", None if d_a is None else f"{d_a:+.0f}% vs previous {period.unit}")
     _kpi(k2, "Wikipedia views", _short(views), None if d_v is None else f"{d_v:+.0f}% vs previous {period.unit}")
     _kpi(k3, "Curiosity vs expected", _fmt(lift, ".2f", "×"),
          None if lift is None or prev_lift is None or not compare else f"{lift - prev_lift:+.2f} vs previous {period.unit}",
          help="Wikipedia views divided by each tag's expected views for those days (1.00 = normal).")
-    _kpi(k4, "Coverage bursts", str(len(in_window)), f"{int(in_window['curiosity_led'].sum())} with curiosity rising first",
-         delta_color="off")
+    _kpi(k4, "Unexplained spikes", str(len(unknown)),
+         help=f"Curiosity spikes with no coverage found: views ≥{analysis.UNEXPLAINED_LIFT:.0f}× expected and "
+              "no Guardian article within two days. Shown as ? on the chart.")
 
-    left, right = st.columns([3, 1.25], gap="medium")
-    with left, st.container(border=True):
-        st.subheader(f"Coverage and curiosity · {_cat_label(cat)}")
-        st.caption(f":orange[■ Guardian articles] &nbsp; :blue[━ Wikipedia views] &nbsp; ┅ expected views &nbsp;·&nbsp; "
-                   f"{'daily values' if period.freq == 'D' else 'weekly totals'}, {start:%d %b} – {end:%d %b %Y}. "
-                   "Numbered markers: the largest coverage bursts, hover for the story.")
-        max_marks = analysis.MAX_MARKS_MANY_TAGS
-        marks = _with_headlines(analysis.select_spikes(ev, start, end, max_marks))
-        marks = analysis.place_marks(marks, series, period.freq)
+    leads = analysis.closer_look(ev, unknown, start, end)
+    tab_chart, tab_tags, tab_look = st.tabs(["Coverage & curiosity", "Trend by tag", f"Worth a closer look ({len(leads)})"])
+
+    with tab_chart, st.container(border=True):
+        st.caption(f":orange[■ Guardian articles] &nbsp; :blue[━ Wikipedia views] &nbsp; ┅ expected &nbsp; "
+                   f"**①** coverage burst &nbsp; **?** curiosity spike, no coverage found &nbsp;·&nbsp; "
+                   f"{'daily' if period.freq == 'D' else 'weekly'}, {start:%d %b} – {end:%d %b %Y}. Hover a marker for its story.")
+        marks = _marks(ev, unknown, series, period, start, end, analysis.MAX_MARKS_MANY_TAGS)
         st.altair_chart(charts.coverage_curiosity(series, marks, period.freq, domain), width="stretch", theme=None)
-        st.markdown("**What happened at the spikes** · first Guardian article on each burst's peak-curiosity day")
-        _spike_list(marks, show_tag=True)
-    with right, st.container(border=True):
-        st.subheader("Who moves first?")
-        st.caption("Correlation between unusual coverage and unusual curiosity, shifted by days. "
-                   "Computed over all collected data.")
         lags = data.lag_profile(category=None if cat == "all" else cat)
-        if lags.empty:
-            st.caption("Not enough data yet.")
-        else:
-            st.altair_chart(charts.lag_bars(lags), width="stretch", theme=None)
-            st.info(lag_sentence(lags))
+        st.info(lag_sentence(lags) if not lags.empty else "Not enough data yet to compare timing.")
+        if not lags.empty:
+            with st.expander("Show timing chart"):
+                st.caption("Correlation between unusual coverage and unusual curiosity, shifted by days (all collected data).")
+                st.altair_chart(charts.lag_bars(lags), width="stretch", theme=None)
+        _spike_list(marks, show_tag=True)
 
-    with st.container(border=True):
-        st.subheader(f"Trend by tag · {period.title}")
-        st.caption((f"Change is against the previous {period.unit}." if compare else
-                    f"No change column yet: data does not reach back a full previous {period.unit}.")
-                   + " Select a row to open that tag's articles.")
+    with tab_tags, st.container(border=True):
+        q = st.text_input("Search topics or tags", placeholder="Search topics or tags — e.g. greenland, AI, heatwave",
+                          label_visibility="collapsed", key="tag_search").strip().lower()
         rows = analysis.tag_rows(scope, period, start, end, p_start, p_end, compare=compare)
         if rows.empty:
             st.info("No data in this period.")
-            return
-        heads = [data.first_article(r.entity_id, r.peak_day) if pd.notna(r.peak_day) else {} for r in rows.itertuples()]
-        rows["headline"] = [h.get("headline") or "" for h in heads]
-        rows["url"] = [h.get("url") for h in heads]
-        q = st.text_input("Search topics, tags or headlines", placeholder="Search topics, tags or headlines — e.g. greenland, AI, heatwave",
-                          label_visibility="collapsed", key="tag_search").strip().lower()
-        if q:
-            hay = (rows["name"] + " " + rows["tag"] + " " + rows["headline"].fillna("")).str.lower()
-            shown = rows[hay.str.contains(q, regex=False)]
-            st.caption(f"{len(shown)} of {len(rows)} tags match “{q}”")
         else:
-            shown = rows
-        if shown.empty:
-            st.info("No tag matches. Topics are tracked only once they are in config/entities.csv — "
-                    "add one there and run `headline-echo update`.")
-            return
-        table = shown[["name", "tag", "articles", "articles_change", "views", "views_change", "lift", "trend", "headline", "url"]]
-        picked = st.dataframe(
-            table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tag_table",
-            column_config={
-                "name": st.column_config.TextColumn("Tag", width="medium"),
-                "tag": st.column_config.TextColumn("Tag ID", width="small"),
-                "articles": st.column_config.NumberColumn("Articles", format="%d"),
-                "articles_change": st.column_config.NumberColumn("Δ articles", format="%+.0f%%"),
-                "views": st.column_config.NumberColumn("Wiki views", format="compact"),
-                "views_change": st.column_config.NumberColumn("Δ views", format="%+.0f%%"),
-                "lift": st.column_config.NumberColumn("Lift", format="%.2f×", help="Views ÷ expected views"),
-                "trend": st.column_config.LineChartColumn("Views trend", width="small"),
-                "headline": st.column_config.TextColumn("Headline from the peak day", width="large"),
-                "url": st.column_config.LinkColumn("Article", display_text="Open ↗", width="small"),
-            })
-        selected = picked.selection.rows if picked else []
-        if selected:
-            st.session_state.entity = shown.iloc[selected[0]]["entity_id"]
-            if "tags" in PAGES:
-                st.switch_page(PAGES["tags"])
+            summary = data.entity_summary().set_index("entity_id")
+            rows["lasts"] = rows["entity_id"].map(summary["median_decay_days"])
+            shown = rows[(rows["name"] + " " + rows["tag"]).str.lower().str.contains(q, regex=False)] if q else rows
+            st.caption((f"{len(shown)} of {len(rows)} tags match. " if q else f"{len(rows)} tags. ")
+                       + (f"Change is against the previous {period.unit}. " if compare else "")
+                       + "Select a row to open the tag.")
+            if shown.empty:
+                st.info("No tracked tag matches. New topics are added by `headline-echo discover`, or by hand in config/entities.csv.")
+            else:
+                picked = st.dataframe(
+                    shown[["name", "articles", "articles_change", "views", "views_change", "lift", "lasts", "trend"]],
+                    hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tag_table",
+                    column_config={
+                        "name": st.column_config.TextColumn("Tag", width="medium"),
+                        "articles": st.column_config.NumberColumn("Articles", format="%d"),
+                        "articles_change": st.column_config.NumberColumn("Δ", format="%+.0f%%"),
+                        "views": st.column_config.NumberColumn("Wiki views", format="compact"),
+                        "views_change": st.column_config.NumberColumn("Δ ", format="%+.0f%%"),
+                        "lift": st.column_config.NumberColumn("Lift", format="%.2f×", help="Views ÷ expected views"),
+                        "lasts": st.column_config.NumberColumn("Interest lasts", format="%.0f days",
+                                                               help="Median days until curiosity is back to normal after a coverage burst"),
+                        "trend": st.column_config.LineChartColumn("Trend", width="small"),
+                    })
+                if picked and picked.selection.rows:
+                    st.session_state.entity = shown.iloc[picked.selection.rows[0]]["entity_id"]
+                    if "tags" in PAGES:
+                        st.switch_page(PAGES["tags"])
+
+    with tab_look:
+        st.caption("Topics where curiosity behaved unusually: it appeared without coverage, outlasted it, or came before it. "
+                   "Starting points for your own reading, not a ranking of what matters.")
+        if not leads:
+            st.info("Nothing unusual in this period.")
+        cols = st.columns(2)
+        for i, c in enumerate(leads):
+            row = entities.loc[c["entity_id"]]
+            with cols[i % 2], st.container(border=True):
+                st.markdown(f"{KIND_BADGE[c['kind']]} &nbsp; :gray[{c['when']}]")
+                color = charts.category_color(row["category"], cats)
+                st.markdown(f"<h4 style='margin:0'><span style='color:{color}'>●</span> {row['name']}</h4>", unsafe_allow_html=True)
+                st.markdown(f":blue[{c['metric']}]")
+                st.markdown(c["question"])
+                day = c["day"] if c["kind"] == "unknown" else None
+                st.markdown(" &nbsp;·&nbsp; ".join(f"[{label} ↗]({url})" for label, url in _research_links(row, day)))
+                _open_tag_button(c["entity_id"], key=f"look_{i}")
+        st.caption("Attention is not importance. A spike can also be automated traffic or a one-off event; check the date before drawing conclusions.")
 
 
-# ------------------------------------------------------------------ tag drill-down
+# ------------------------------------------------------------------ tag page
 
 
 def tags_and_articles() -> None:
@@ -230,11 +277,11 @@ def tags_and_articles() -> None:
     with head:
         entity_id = st.selectbox("Tag", ids, format_func=lambda i: f"{names.loc[i, 'name']}  ·  {_cat_label(names.loc[i, 'category'])}",
                                  key="entity", label_visibility="collapsed")
-        info = names.loc[entity_id]
-        color = charts.category_color(info["category"], list(names["category"].unique()))
-        tag_part = f" &nbsp;·&nbsp; `{info['tag']}`" if str(info["tag"]).strip() and info["tag"] != "query: " else ""
-        st.markdown(f"<span style='color:{color}'>●</span> {_cat_label(info['category'])}{tag_part}", unsafe_allow_html=True)
-        st.title(info["name"])
+        row = names.loc[entity_id]
+        color = charts.category_color(row["category"], list(names["category"].unique()))
+        tag_part = f" &nbsp;·&nbsp; `{row['tag']}`" if str(row["tag"]).strip() and row["tag"] != "query: " else ""
+        st.markdown(f"<span style='color:{color}'>●</span> {_cat_label(row['category'])}{tag_part}", unsafe_allow_html=True)
+        st.title(row["name"])
     with ctrl:
         period = _period()
 
@@ -243,127 +290,89 @@ def tags_and_articles() -> None:
     start, end, p_start, p_end = window(period, last)
     compare = has_full_history(d["day"].min(), p_start)
     domain = x_domain(period, start, end)
-    series = bucket_series(d, period, start, end)
-    prev = bucket_series(d, period, p_start, p_end)
-    in_window = ev[(ev["start_day"] >= start) & (ev["start_day"] <= end)]
+    series, prev = bucket_series(d, period, start, end), bucket_series(d, period, p_start, p_end)
+    unknown = analysis.unexplained_spikes(d, start, end)
+    summary = data.entity_summary().set_index("entity_id")
+    lasts = summary["median_decay_days"].get(entity_id)
 
     arts, views = series["articles"].sum(), series["views"].sum()
-    lift = views / series["baseline"].sum() if series["baseline"].sum() else None
-    k1, k2, k3, k4 = st.columns(4)
     d_a = pct_change(arts, prev["articles"].sum()) if compare else None
     d_v = pct_change(views, prev["views"].sum()) if compare else None
+    k1, k2, k3, k4 = st.columns(4)
     _kpi(k1, "Guardian articles", f"{arts:,.0f}", None if d_a is None else f"{d_a:+.0f}% vs previous {period.unit}")
     _kpi(k2, "Wikipedia views", _short(views), None if d_v is None else f"{d_v:+.0f}% vs previous {period.unit}")
-    _kpi(k3, "Curiosity vs expected", _fmt(lift, ".2f", "×"), help="Views ÷ expected views for the period.")
-    _kpi(k4, "Coverage bursts", str(len(in_window)),
-         None if in_window.empty else f"median {in_window['amplification'].median():,.0f} extra views per article",
-         delta_color="off")
+    lasts_text = "–" if lasts is None or pd.isna(lasts) else f"{lasts:.0f} day{'' if round(lasts) == 1 else 's'}"
+    _kpi(k3, "Interest lasts", lasts_text,
+         help="Median days until curiosity is back to within 10% of normal after a coverage burst (all data).")
+    _kpi(k4, "Unexplained spikes", str(len(unknown)),
+         help="Curiosity spikes with no Guardian article within two days. Shown as ? on the chart.")
 
-    with st.container(border=True):
-        st.subheader(f"Wikipedia views against coverage · {period.title}")
-        st.caption(":blue[━ views] &nbsp; ▒ expected range (±10%) &nbsp; :orange[▮ coverage bursts and articles]. "
-                   "Numbered markers: the largest bursts, hover for the story.")
-        bursts = in_window.assign(
+    tab_over, tab_arts, tab_research = st.tabs(["Overview", "Articles", "Research"])
+    with tab_over, st.container(border=True):
+        st.caption(":blue[━ views] &nbsp; ▒ expected range (±10%) &nbsp; :orange[▮ coverage bursts and articles] &nbsp; "
+                   "**?** curiosity spike, no coverage found. Hover a marker for its story.")
+        bursts = ev[(ev["start_day"] >= start) & (ev["start_day"] <= end)].assign(
             start=lambda e: analysis.bucket_of(e["start_day"], period.freq),
             end=lambda e: analysis.bucket_of(e["end_day"], period.freq) + pd.Timedelta(days=1 if period.freq == "D" else 7),
             label=lambda e: e["start_day"].dt.strftime("%d %b") + " → " + e["end_day"].dt.strftime("%d %b")
                             + " · " + e["articles"].astype(int).astype(str) + " articles")
-        marks = _with_headlines(analysis.select_spikes(ev, start, end, analysis.MAX_MARKS_ONE_TAG))
-        marks = analysis.place_marks(marks, series, period.freq)
+        marks = _marks(ev, unknown, series, period, start, end, analysis.MAX_MARKS_ONE_TAG)
         st.altair_chart(charts.tag_views(series, bursts, marks, period.freq, domain), width="stretch", theme=None)
         st.altair_chart(charts.tag_articles(series, period.freq, domain), width="stretch", theme=None)
-        st.markdown("**What happened at the spikes**")
         _spike_list(marks, show_tag=False)
 
-    with st.container(border=True):
-        st.subheader("Articles behind the numbers")
-        st.caption(f"Every counted Guardian article for this tag, {start:%d %b} – {end:%d %b %Y}, "
-                   f"with that day's Wikipedia views for {info['name']}.")
+    with tab_arts, st.container(border=True):
         arts_df = data.articles_between(entity_id, start, end)
-        if arts_df.empty:
-            st.info("No Guardian articles for this tag in this period.")
-            return
         day_vals = d.set_index("day")[["views", "lift"]]
-        arts_df = arts_df.join(day_vals, on="day")
+        if not arts_df.empty:
+            arts_df = arts_df.join(day_vals, on="day")
 
-        def burst_label(day):
-            hit = ev[(ev["start_day"] <= day) & (ev["end_day"] >= day)]
-            if hit.empty:
-                return ""
-            e = hit.iloc[0]
-            return f"{e['start_day']:%d %b} → {e['end_day']:%d %b} · {int(e['articles'])} articles"
+            def burst_label(day):
+                hit = ev[(ev["start_day"] <= day) & (ev["end_day"] >= day)]
+                return "" if hit.empty else (f"Burst {hit.iloc[0]['start_day']:%d %b} → {hit.iloc[0]['end_day']:%d %b} · "
+                                             f"{int(hit.iloc[0]['articles'])} articles")
+            arts_df["note"] = arts_df["day"].map(burst_label)
+        spikes = pd.DataFrame({
+            "day": unknown["mark_day"], "headline": "No Guardian article · curiosity spike", "section": "",
+            "url": [data.search_url(f"{row['name']} {day:%d %B %Y}") for day in unknown["mark_day"]],
+            "note": "Search the web for this date"}).join(day_vals, on="day") if not unknown.empty else pd.DataFrame()
+        table = pd.concat([arts_df, spikes], ignore_index=True)
+        if table.empty:
+            st.info("No Guardian articles or unexplained spikes for this tag in this period.")
+        else:
+            table = table.sort_values("day", ascending=False)
+            table["section"] = table["section"].fillna("")
+            st.caption(f"Every counted Guardian article for this tag, {start:%d %b} – {end:%d %b %Y}, plus days when curiosity "
+                       "spiked with no article (their link opens a web search for that date).")
+            st.dataframe(table[["day", "headline", "views", "lift", "note", "url"]], hide_index=True, width="stretch",
+                         column_config={
+                             "day": st.column_config.DateColumn("Date", format="D MMM YYYY"),
+                             "headline": st.column_config.TextColumn("Headline", width="large"),
+                             "views": st.column_config.NumberColumn("Views that day", format="localized"),
+                             "lift": st.column_config.NumberColumn("vs expected", format="%.2f×"),
+                             "note": st.column_config.TextColumn("Note"),
+                             "url": st.column_config.LinkColumn("Link", display_text="Open ↗"),
+                         })
 
-        arts_df["burst"] = arts_df["day"].map(burst_label)
-        arts_df["section"] = arts_df["section"].fillna("")
-        st.dataframe(arts_df[["day", "headline", "section", "views", "lift", "burst", "url"]], hide_index=True, width="stretch",
-                     column_config={
-                         "day": st.column_config.DateColumn("Date", format="D MMM YYYY"),
-                         "headline": st.column_config.TextColumn("Headline", width="large"),
-                         "section": st.column_config.TextColumn("Section"),
-                         "views": st.column_config.NumberColumn("Views that day", format="localized"),
-                         "lift": st.column_config.NumberColumn("vs expected", format="%.2f×"),
-                         "burst": st.column_config.TextColumn("Coverage burst"),
-                         "url": st.column_config.LinkColumn("Article", display_text="Open ↗"),
-                     })
-
-
-# ------------------------------------------------------------------ coverage bursts
-
-
-COLUMNS = {
-    "name": st.column_config.TextColumn("Tag"),
-    "start_day": st.column_config.DateColumn("Start"),
-    "duration_days": st.column_config.NumberColumn("Days", help="Length of the coverage burst"),
-    "peak_lift": st.column_config.NumberColumn("Peak lift", format="%.2f×", help="Highest views ÷ expected views"),
-    "excess_views": st.column_config.NumberColumn("Extra views", format="%.0f", help="Views above expected during the burst and 14 days after"),
-    "amplification": st.column_config.NumberColumn("Views per article", format="%.0f"),
-    "decay_days": st.column_config.NumberColumn("Decay days", help="Days from peak curiosity back to within 10% of normal"),
-    "lead_days": st.column_config.NumberColumn("Days early", help="Days curiosity was already ≥1.5× normal before coverage began"),
-}
-
-
-def events_page() -> None:
-    st.title("Coverage bursts")
-    if not _require_metrics():
-        return
-    evs = data.events()
-    if evs.empty:
-        st.info("No coverage bursts detected yet.")
-        return
-    c1, c2, c3 = st.columns([2, 1, 1], vertical_alignment="bottom")
-    cats = c1.multiselect("Categories", sorted(evs["category"].dropna().unique()), format_func=_cat_label)
-    min_articles = c2.number_input("Min. articles", min_value=1, value=1)
-    complete = c3.toggle("Only complete windows", value=True, help="Hide bursts too recent to have a full follow-up window.")
-    view = evs[(evs["articles"] >= min_articles) & (evs["complete"] | (not complete))]
-    if cats:
-        view = view[view["category"].isin(cats)]
-    st.caption(f"{len(view)} of {len(evs)} bursts")
-
-    left, right = st.columns(2)
-    with left, st.container(border=True):
-        st.markdown("**Coverage size vs. extra curiosity**")
-        st.altair_chart(charts.amplification_scatter(view), width="stretch", theme=None)
-    with right, st.container(border=True):
-        st.markdown("**How long curiosity lasts**")
-        st.altair_chart(charts.decay_boxes(view), width="stretch", theme=None)
-
-    st.subheader("All bursts")
-    table = view[["name", "category", "start_day", "duration_days", "articles", "peak_lift", "excess_views",
-                  "amplification", "decay_days", "lead_days", "event_id"]].sort_values("peak_lift", ascending=False)
-    st.dataframe(table.drop(columns="event_id"), hide_index=True, width="stretch", column_config=COLUMNS)
-    if not table.empty:
-        options = {r.event_id: f"{r.name} · {r.start_day.date()} · {r.peak_lift:.2f}×" for r in table.itertuples()}
-        event_id = st.selectbox("Inspect burst", list(options), format_func=options.get)
-        ev = view.set_index("event_id").loc[event_id]
-        with st.container(border=True):
-            st.altair_chart(charts.event_curve(data.query("SELECT rel_day, lift FROM event_aligned WHERE event_id = ?",
-                                                          (event_id,))), width="stretch", theme=None)
-            heads = data.headlines(ev["entity_id"], ev["start_day"], ev["end_day"])
-            if heads.empty:
-                st.caption("No headlines stored for this data (demo or counts-only snapshot).")
-            for h in heads.itertuples():
-                day = pd.Timestamp(h.day).date()
-                st.markdown(f"- {day} — [{_md_escape(h.headline)}]({h.url})" if h.url else f"- {day} — {_md_escape(h.headline)}")
+    with tab_research:
+        left, right = st.columns([3, 2], gap="medium")
+        with left, st.container(border=True):
+            st.subheader("Questions from the data")
+            leads = analysis.closer_look(ev, unknown, start, end)
+            if not leads:
+                st.caption("Nothing unusual for this tag in this period. Try a longer time range.")
+            for c in leads:
+                st.markdown(f"{KIND_BADGE[c['kind']]} &nbsp; :gray[{c['when']}]  \n:blue[{c['metric']}]  \n{c['question']}")
+            st.caption("Questions are generated from the measured numbers. A spike can also be automated traffic; check before concluding.")
+        with right, st.container(border=True):
+            st.subheader("Research this topic")
+            notes = {"Wikipedia article": "what readers were looking at",
+                     "Edit history": "how the article changed around the spikes",
+                     "Guardian topic page": "all Guardian coverage under this tag",
+                     "Search the web for this date": "for the strongest spike with no coverage found"}
+            day = unknown.iloc[0]["mark_day"] if not unknown.empty else None
+            for label, url in _research_links(row, day):
+                st.markdown(f"[{label} ↗]({url})  \n:gray[{notes[label]}]")
 
 
 # ------------------------------------------------------------------ method & data quality

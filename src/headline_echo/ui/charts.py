@@ -62,22 +62,35 @@ def _bar_size(series: pd.DataFrame) -> int:
     return 28 if n <= 8 else 14 if n <= 31 else 8
 
 
+UNKNOWN = "#c9d1d9"
+
+
 def _mark_layers(marks: pd.DataFrame, freq: str, domain=None) -> list:
-    """Numbered spike markers: a ring above the point, the number inside, tooltip with the story."""
-    if marks.empty or marks["y"].isna().all():
+    """Spike markers above the views line: solid numbered rings for coverage bursts,
+    dashed '?' rings for curiosity spikes with no coverage found. Hover shows the story."""
+    if marks.empty or "y" not in marks or marks["y"].isna().all():
         return []
-    tip = [alt.Tooltip("label:N", title="Spike"), alt.Tooltip("mark_day:T", title="Peak curiosity", format="%d %b %Y"),
-           alt.Tooltip("name:N", title="Tag"), alt.Tooltip("headline:N", title="Headline"),
-           alt.Tooltip("peak_lift:Q", title="Views vs expected", format=".2f"),
-           alt.Tooltip("articles:Q", title="Articles in burst")]
-    m = marks.dropna(subset=["y"]).assign(label=lambda d: d["n"].astype(str))
-    base = alt.Chart(m).encode(x=_x(freq, domain), y=alt.Y("y:Q"), tooltip=tip)
-    dot = base.mark_circle(size=70, color=VIEWS, opacity=1, stroke=PAPER, strokeWidth=2)
-    ring = base.mark_point(shape="circle", size=560, filled=True, fill=GROUND, strokeWidth=2.5, yOffset=-26, opacity=1).encode(
-        stroke=alt.Color("color:N", scale=None))
-    num = base.mark_text(fontSize=13, fontWeight="bold", yOffset=-26).encode(
-        text="label:N", color=alt.Color("color:N", scale=None))
-    return [dot, ring, num]
+    m = marks.dropna(subset=["y"]).copy()
+    if "kind" not in m:
+        m["kind"] = "burst"
+    if "label" not in m:
+        m["label"] = m["n"].astype(str)
+    m["what"] = m["kind"].map({"burst": "Coverage burst", "unknown": "Curiosity spike, no coverage found"})
+    tip = [alt.Tooltip("what:N", title=" "), alt.Tooltip("mark_day:T", title="Peak curiosity", format="%d %b %Y"),
+           alt.Tooltip("name:N", title="Tag"), alt.Tooltip("headline:N", title="Story"),
+           alt.Tooltip("peak_lift:Q", title="Views vs expected", format=".2f")]
+    layers = [alt.Chart(m).mark_circle(size=70, color=VIEWS, opacity=1, stroke=PAPER, strokeWidth=2).encode(
+        x=_x(freq, domain), y=alt.Y("y:Q"), tooltip=tip)]
+    for kind, dash in (("burst", []), ("unknown", [3, 2])):
+        part = m[m["kind"] == kind]
+        if part.empty:
+            continue
+        base = alt.Chart(part).encode(x=_x(freq, domain), y=alt.Y("y:Q"), tooltip=tip)
+        layers.append(base.mark_point(shape="circle", size=560, filled=True, fill=GROUND, strokeWidth=2.5,
+                                      strokeDash=dash, yOffset=-26, opacity=1).encode(stroke=alt.Color("color:N", scale=None)))
+        layers.append(base.mark_text(fontSize=13, fontWeight="bold", yOffset=-26).encode(
+            text="label:N", color=alt.Color("color:N", scale=None)))
+    return layers
 
 
 def _tip(freq: str) -> list:
@@ -137,36 +150,3 @@ def lag_bars(lags: pd.DataFrame):
         color=alt.Color("side:N", title=None, scale=alt.Scale(domain=["after coverage", "before coverage"], range=[VIEWS, MUTED])),
         tooltip=[alt.Tooltip("lag:O", title="Lag (days)"), alt.Tooltip("corr:Q", format=".3f", title="Correlation")],
     ).properties(height=230))
-
-
-# ---------------------------------------------------------------- coverage bursts page
-
-
-def amplification_scatter(events: pd.DataFrame):
-    return _style(alt.Chart(events).mark_circle(size=70, opacity=0.85).encode(
-        x=alt.X("articles:Q", title="Articles in the burst", scale=alt.Scale(type="log")),
-        y=alt.Y("excess_views:Q", title="Extra views (above expected)", axis=alt.Axis(format="~s")),
-        color=alt.Color("category:N", title="Category", scale=category_scale(events["category"])),
-        tooltip=[alt.Tooltip("name:N", title="Tag"), alt.Tooltip("start_day:T", title="Start"),
-                 alt.Tooltip("articles:Q"), alt.Tooltip("excess_views:Q", format=",.0f", title="Extra views"),
-                 alt.Tooltip("amplification:Q", format=",.0f", title="Views per article"),
-                 alt.Tooltip("peak_lift:Q", format=".2f", title="Peak lift")],
-    ).properties(height=340))
-
-
-def decay_boxes(events: pd.DataFrame):
-    data = events.dropna(subset=["decay_days"])
-    return _style(alt.Chart(data).mark_boxplot(extent="min-max", size=26, median={"color": INK}).encode(
-        x=alt.X("category:N", title=None, sort="-y", axis=alt.Axis(labelAngle=-30)),
-        y=alt.Y("decay_days:Q", title="Days back to normal"),
-        color=alt.Color("category:N", legend=None, scale=category_scale(data["category"])),
-    ).properties(height=340))
-
-
-def event_curve(aligned: pd.DataFrame):
-    line = alt.Chart(aligned).mark_line(point=True, color=VIEWS).encode(
-        x=alt.X("rel_day:Q", title="Days from peak coverage"),
-        y=alt.Y("lift:Q", title="Views ÷ expected", scale=alt.Scale(zero=False)),
-        tooltip=[alt.Tooltip("rel_day:Q", title="Day"), alt.Tooltip("lift:Q", format=".2f")])
-    one = alt.Chart(pd.DataFrame({"y": [1.0]})).mark_rule(color=EXPECTED, strokeDash=[4, 4]).encode(y="y:Q")
-    return _style((line + one).properties(height=240))

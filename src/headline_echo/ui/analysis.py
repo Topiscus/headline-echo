@@ -62,3 +62,68 @@ def place_marks(marks: pd.DataFrame, series: pd.DataFrame, freq: str) -> pd.Data
     m = marks.copy()
     m["bucket"] = bucket_of(m["mark_day"], freq)
     return m.merge(series[["bucket", "views"]].rename(columns={"views": "y"}), on="bucket", how="left")
+
+
+# ---------------------------------------------------------------- v2: unexplained spikes and research leads
+
+UNEXPLAINED_LIFT = 3.0     # views this many times expected ...
+QUIET_DAYS = 2             # ... with no counted article within this many days either side
+LASTING_AFTERLIFE = 1.2    # still this far above normal 8-14 days after a burst
+MAX_UNKNOWN_MARKS = 3
+MAX_CARDS_PER_KIND = 3
+
+
+def unexplained_spikes(daily: pd.DataFrame, start, end, min_lift: float = UNEXPLAINED_LIFT) -> pd.DataFrame:
+    """Days in [start, end] where curiosity jumped with no Guardian coverage nearby.
+    Consecutive flagged days of one tag (within 7 days) are merged into one spike, peak day kept."""
+    rows = []
+    for entity_id, g in daily.sort_values("day").groupby("entity_id"):
+        g = g.set_index("day")
+        nearby = g["articles"].rolling(2 * QUIET_DAYS + 1, center=True, min_periods=1).sum()
+        hits = g[(g["lift"] >= min_lift) & (nearby == 0)]
+        hits = hits[(hits.index >= start) & (hits.index <= end)]
+        if hits.empty:
+            continue
+        group = (hits.index.to_series().diff().dt.days.fillna(99) > 7).cumsum()
+        for _, h in hits.groupby(group.values):
+            peak_day = h["lift"].idxmax()
+            rows.append({"entity_id": entity_id, "name": h["name"].iloc[0], "category": h["category"].iloc[0],
+                         "mark_day": peak_day, "first_day": h.index.min(), "last_day": h.index.max(),
+                         "days": len(h), "peak_lift": float(h["lift"].max())})
+    cols = ["entity_id", "name", "category", "mark_day", "first_day", "last_day", "days", "peak_lift"]
+    return pd.DataFrame(rows, columns=cols).sort_values("peak_lift", ascending=False).reset_index(drop=True)
+
+
+def combine_marks(bursts: pd.DataFrame, unknown: pd.DataFrame, max_unknown: int = MAX_UNKNOWN_MARKS) -> pd.DataFrame:
+    """Numbered burst marks plus '?' marks for the strongest unexplained spikes, in date order."""
+    b = bursts.assign(kind="burst", label=bursts["n"].astype(str)) if not bursts.empty else pd.DataFrame()
+    u = unknown.head(max_unknown).assign(kind="unknown", label="?", articles=0,
+                                         headline="No Guardian coverage found nearby — search the web for this date",
+                                         url=None) if not unknown.empty else pd.DataFrame()
+    out = pd.concat([b, u], ignore_index=True)
+    return out.sort_values("mark_day").reset_index(drop=True) if not out.empty else out
+
+
+def closer_look(events: pd.DataFrame, unknown: pd.DataFrame, start, end, per_kind: int = MAX_CARDS_PER_KIND) -> list[dict]:
+    """Research leads, strongest first within each kind: no coverage found, lasting interest, curiosity first."""
+    cards: list[dict] = []
+    for u in unknown.drop_duplicates("entity_id").head(per_kind).itertuples():
+        span = (f"{u.first_day:%d %b}" if u.first_day == u.last_day else f"{u.first_day:%d %b} – {u.last_day:%d %b}") + f" {u.last_day:%Y}"
+        cards.append({"kind": "unknown", "entity_id": u.entity_id, "when": span, "day": u.mark_day,
+                      "metric": f"Views up to {u.peak_lift:.1f}× normal" + (f" on {u.days} days" if u.days > 1 else "")
+                                + " · no Guardian article within two days",
+                      "question": "Curiosity jumped while the Guardian published nothing on this topic. "
+                                  "What happened, and where did people hear about it?"})
+    ev = events[(events["start_day"] >= start) & (events["start_day"] <= end)]
+    complete = ev["complete"] if "complete" in ev else True
+    lasting = ev[(ev["afterlife_lift"] >= LASTING_AFTERLIFE) & complete].sort_values("afterlife_lift", ascending=False)
+    for e in lasting.drop_duplicates("entity_id").head(per_kind).itertuples():
+        cards.append({"kind": "lasting", "entity_id": e.entity_id, "when": f"After {e.start_day:%d %b %Y}", "day": e.start_day,
+                      "metric": f"Still {e.afterlife_lift:.1f}× normal 8–14 days after the coverage",
+                      "question": "Interest outlasted the news cycle. What kept people reading after the headlines stopped?"})
+    first = ev[ev["lead_days"] >= 1].sort_values(["lead_days", "peak_lift"], ascending=False)
+    for e in first.drop_duplicates("entity_id").head(per_kind).itertuples():
+        cards.append({"kind": "first", "entity_id": e.entity_id, "when": f"{e.start_day:%d %b %Y}", "day": e.start_day,
+                      "metric": f"Views at least 1.5× normal for {int(e.lead_days)} day{'s' if e.lead_days > 1 else ''} before the first article",
+                      "question": "People were looking this up before the Guardian covered it. Where did the interest start?"})
+    return cards

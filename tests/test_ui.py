@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from headline_echo import demo  # noqa: E402
 
-PAGES = ["coverage_vs_curiosity", "tags_and_articles", "events_page", "method"]
+PAGES = ["coverage_vs_curiosity", "tags_and_articles", "method"]
 
 
 @pytest.fixture(scope="module")

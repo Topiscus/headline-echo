@@ -76,3 +76,41 @@ def test_weekly_windows_end_on_a_complete_week():
     start, end, ps, pe = window(PERIODS["year"], "2026-12-14")  # a Monday
     assert end == pd.Timestamp("2026-12-13") and end.day_of_week == 6 and start.day_of_week == 0
     assert not has_full_history("2026-01-01", ps) and has_full_history("2024-01-01", ps)
+
+
+def test_unexplained_spikes_need_high_lift_and_no_coverage_nearby():
+    d = daily_frame(days=60, entities=("a",))
+    d["articles"] = 0
+    d.loc[d.index[40], "lift"] = 4.0                      # spike, no coverage -> flagged
+    d.loc[d.index[50], "lift"] = 4.0                      # spike, article the day before -> not flagged
+    d.loc[d.index[49], "articles"] = 3
+    d.loc[d.index[30], "lift"] = 2.0                      # too small -> not flagged
+    u = analysis.unexplained_spikes(d, d["day"].min(), d["day"].max())
+    assert list(u["mark_day"]) == [d["day"].iloc[40]]
+
+
+def test_consecutive_unexplained_days_merge_into_one_spike():
+    d = daily_frame(days=60, entities=("a",))
+    d["articles"] = 0
+    for i, lift in ((40, 3.1), (44, 3.3), (45, 3.1)):
+        d.loc[d.index[i], "lift"] = lift
+    u = analysis.unexplained_spikes(d, d["day"].min(), d["day"].max())
+    assert len(u) == 1 and u.loc[0, "days"] == 3 and u.loc[0, "mark_day"] == d["day"].iloc[44]
+
+
+def test_combine_marks_numbers_bursts_and_question_marks_unknown():
+    bursts = pd.DataFrame({"n": [1], "mark_day": [pd.Timestamp("2026-03-02")], "name": ["A"], "peak_lift": [2.0],
+                           "headline": ["H"], "url": ["u"], "color": ["#fff"], "articles": [5]})
+    unknown = pd.DataFrame({"mark_day": [pd.Timestamp("2026-02-01")], "name": ["B"], "peak_lift": [3.5], "color": ["#ccc"]})
+    m = analysis.combine_marks(bursts, unknown)
+    assert list(m["label"]) == ["?", "1"] and list(m["kind"]) == ["unknown", "burst"]
+
+
+def test_closer_look_finds_each_kind():
+    ev = pd.DataFrame({"entity_id": ["a", "b"], "start_day": pd.to_datetime(["2026-03-01", "2026-03-05"]),
+                       "afterlife_lift": [1.5, 1.0], "decay_days": [9, 2], "lead_days": [0, 2], "peak_lift": [2.0, 1.8]})
+    unknown = pd.DataFrame({"entity_id": ["c"], "mark_day": [pd.Timestamp("2026-03-10")], "first_day": [pd.Timestamp("2026-03-10")],
+                            "last_day": [pd.Timestamp("2026-03-10")], "days": [1], "peak_lift": [4.1]})
+    cards = analysis.closer_look(ev, unknown, pd.Timestamp("2026-03-01"), pd.Timestamp("2026-03-31"))
+    assert [(c["kind"], c["entity_id"]) for c in cards] == [("unknown", "c"), ("lasting", "a"), ("first", "b")]
+    assert "1.5× normal 8–14 days" in cards[1]["metric"] and "4.1×" in cards[0]["metric"]

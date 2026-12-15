@@ -9,7 +9,6 @@ st.set_page_config(page_title="headline-echo", page_icon="📰", layout="wide")
 pages.PAGES.update({
     "main": st.Page(pages.coverage_vs_curiosity, title="Coverage vs curiosity", icon=":material/monitoring:", default=True),
     "tags": st.Page(pages.tags_and_articles, title="Tags & articles", icon=":material/sell:", url_path="tags"),
-    "bursts": st.Page(pages.events_page, title="Coverage bursts", icon=":material/bolt:", url_path="bursts"),
     "method": st.Page(pages.method, title="Method & limits", icon=":material/rule:", url_path="method"),
 })
 navigation = st.navigation(list(pages.PAGES.values()))
