@@ -197,4 +197,3 @@ Media or the Wikimedia Foundation.
 > I don't expect this to be original nor particularly exciting, but the idea of combining news coverage with online wikis & the question of whether there is correlation between the two proved to be a fruitful discovery.
 > This was mainly a personal project spurred out of curiosity & I am glad I was able to bring it to fruition with my skill level.
 > My contribution in the technical domain consisted mainly of prompting, manually typed commands, commits, individual code changes & various questions about individual components & their role in the application.
-
