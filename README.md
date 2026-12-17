@@ -27,14 +27,17 @@ See [What this can and can't show](docs/method.md#what-this-can-and-cant-show).
 - **Tags & articles** and **Method & limits** pages.
 
 ## Findings so far
+> [!NOTE]
+> *Written by the developer* Topiscus 17/12/26
+>
+> I was really excited to see that the premise upon which I built this project seemed to offer actual insight on trending information.
+> I wanted to be able to inspect whether there was correlation between the coverage of a specific subject & traffic online regarding said subject (hence Wikipedia).
+> Now granted, the project doesn't showcase that one directly impacts the other, but more so that information currently trending shows up as activity in both data sources (*inspect columns in the READ.ME screenshot).
+> Now on a production level, solutions like this probably exist already & this was merely a personal test on the subject.
+> I do find that there might be some use for eg. weekly inspection to get a grasp on big global events without the need to go searching the internet in totality.
+> To be fair though, the fact that a piece of information is trending does not itself mean that it is valuable in nature, more so that it is or has at that point been the center of puplic attention.
+> All in all, a very fun experiment.
 
-<!-- TODO: write 3–5 sentences from your own data once it covers enough topics and months.
-Describe, don't claim causes. Example shape:
-- N of N spikes without Guardian coverage involved topics in <category>.
-- Geopolitics bursts came with the most extra views per article (median ≈ N); environment the fewest.
-- In N% of bursts, views were already rising before the first Guardian article.
--->
-*To be written.*
 
 ## Try it in two minutes (no API keys needed)
 
@@ -183,6 +186,15 @@ tests/         pytest with recorded API responses (no network needed)
 This is an independent student project, not affiliated with or endorsed by Guardian News &
 Media or the Wikimedia Foundation.
 
-<!-- TODO: add a short "How this was built" section in your own words: which parts you designed,
-wrote or reviewed yourself and which were generated with AI assistance, if your course or
-portfolio requires it. -->
+## How this was built
+
+> [!IMPORTANT]
+> *Written by the developer* Topiscus 17/12/26
+>
+> The technical implementations in this project were built mainly by Claude (Anthropic), while I directed the idea & various design decisions.
+> I myself have not nearly enough technical expertise to build something like this from scratch, hence the reliance on an AI model.
+> However, I was very curios about the relations between the two data sources, which led to an experimental prototype, which you see now.
+> I don't expect this to be original nor particularly exciting, but the idea of combining news coverage with online wikis & the question of whether there is correlation between the two proved to be a fruitful discovery.
+> This was mainly a personal project spurred out of curiosity & I am glad I was able to bring it to fruition with my skill level.
+> My contribution in the technical domain consisted mainly of prompting, manually typed commands, commits, individual code changes & various questions about individual components & their role in the application.
+
