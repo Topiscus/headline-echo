@@ -41,7 +41,7 @@ Describe, don't claim causes. Example shape:
 Requires [uv](https://docs.astral.sh/uv/) and Git.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/headline-echo.git
+git clone https://github.com/Topiscus/headline-echo.git
 cd headline-echo
 uv sync --extra ui
 uv run headline-echo demo
