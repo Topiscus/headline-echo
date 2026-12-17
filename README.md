@@ -13,6 +13,8 @@ See [What this can and can't show](docs/method.md#what-this-can-and-cant-show).
 
 [The News & curiosity page](docs/screenshot.png)
 
+*Screenshot from a counts-only snapshot of the author's data. The public demo uses synthetic data.*
+
 ## What the dashboard shows
 
 - **News & curiosity:** Guardian articles and Wikipedia views on one timeline, with numbered
