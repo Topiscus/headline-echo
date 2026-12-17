@@ -9,6 +9,9 @@ data/*
 *.duckdb.wal
 config/entities.csv
 
+# --- dagster run history (local) ---
+.dagster/
+
 # --- python ---
 __pycache__/
 *.py[cod]

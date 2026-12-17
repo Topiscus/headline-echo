@@ -17,6 +17,9 @@ Entities
     uv run headline-echo tags nato         look up Guardian tag IDs
     uv run headline-echo reset guardian    delete a source's data so it backfills again
 
+Orchestration (optional: uv sync --extra orchestrate)
+    uv run headline-echo dagster           open the Dagster web view: pipeline graph, runs, weekly schedule
+
 Dashboard
     uv run headline-echo ui                open the dashboard on your real data
     uv run headline-echo demo              open the dashboard on demo data (no keys needed)
@@ -105,6 +108,29 @@ def launch_ui(db_path: Path, label: str) -> None:
         pass
 
 
+def launch_dagster() -> None:
+    """Start the Dagster web view on the pipeline in headline_echo.orchestration.
+
+    DAGSTER_HOME points at .dagster/ in the project (gitignored), so run history and the
+    schedule's on/off state survive restarts."""
+    try:
+        import dagster  # noqa: F401
+    except ImportError:
+        raise RuntimeError("Dagster is not installed. Run `uv sync --extra orchestrate` first.") from None
+    home = ROOT / ".dagster"
+    home.mkdir(exist_ok=True)
+    instance_config = home / "dagster.yaml"
+    if not instance_config.exists():  # no usage statistics sent to Dagster, matching .streamlit/config.toml
+        instance_config.write_text("telemetry:\n  enabled: false\n", encoding="utf-8")
+    env = {**os.environ, "DAGSTER_HOME": str(home)}
+    print("Opening Dagster at http://localhost:3000 (Ctrl+C to stop)...")
+    try:
+        subprocess.run([sys.executable, "-m", "dagster", "dev", "-m", "headline_echo.orchestration"],
+                       env=env, cwd=ROOT, check=False)
+    except KeyboardInterrupt:
+        pass
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="headline-echo")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -126,6 +152,7 @@ def main() -> None:
     reset = sub.add_parser("reset", help="delete one source's data and watermarks")
     reset.add_argument("source", choices=["wikipedia", "guardian"])
     sub.add_parser("ui", help="open the dashboard on your real data")
+    sub.add_parser("dagster", help="open the Dagster web view (needs: uv sync --extra orchestrate)")
     demo_p = sub.add_parser("demo", help="open the dashboard on demo data")
     demo_p.add_argument("--synthetic", action="store_true", help="use synthetic data even if a snapshot exists")
     demo_p.add_argument("--no-ui", action="store_true", help="only build the demo database")
@@ -153,6 +180,9 @@ def main() -> None:
             print(f"Demo database built from {source} data.")
             if not args.no_ui:
                 launch_ui(demo.DEMO_DB, f"Demo ({source} data)")
+            return
+        if args.command == "dagster":
+            launch_dagster()
             return
         if args.command == "ui":
             launch_ui(ROOT / settings["storage"]["database"], "Your data")

@@ -50,6 +50,16 @@ uv run headline-echo demo
 The demo uses the counts-only snapshot in `demo_data/snapshot/` if it exists, otherwise
 synthetic data (fixed random seed, labelled as synthetic in the dashboard).
 
+**Without uv:** create a virtual environment and install from `requirements.txt` (generated from
+`uv.lock`, so the versions are identical):
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows; on macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+headline-echo demo
+```
+
 ## Run it on live data
 
 1. Get a free [Guardian developer key](https://open-platform.theguardian.com/access/).
@@ -73,6 +83,34 @@ Preview discovery with `discover --dry-run`; remove a wrong pick with `untrack <
 | `tags "<text>"` | Search Guardian tag IDs |
 | `export-snapshot` | Write counts-only demo data from your database |
 | `reset <source>` | Delete one source's data and watermarks |
+| `dagster` | Open the Dagster web view of the pipeline (see below) |
+
+## Orchestration with Dagster
+
+The same pipeline is also defined as [Dagster](https://dagster.io/) assets in
+`src/headline_echo/orchestration.py`. Each asset is a thin wrapper around the functions the CLI
+uses, so both run identical code.
+
+```bash
+uv sync --extra orchestrate
+uv run headline-echo dagster      # opens http://localhost:3000
+```
+
+```mermaid
+flowchart LR
+    topics --> wikipedia_pageviews --> daily_joined
+    topics --> guardian_articles --> daily_joined
+    daily_joined --> metric_tables --> quality_report
+```
+
+- **Jobs:** `weekly_update` (same as `weekly`), `update_without_discovery` (same as `update`) and
+  `rebuild_metrics` (same as `metrics`). Start one under *Jobs*, or click *Materialize all*.
+- **Schedule:** `weekly_update` on Mondays at 08:00 Helsinki time. It is off by default; switch it
+  on under *Automation*. It only runs while `headline-echo dagster` is running.
+- Each run shows row counts, the latest day fetched, errors per source and the quality flags.
+- Steps run one at a time, because DuckDB allows a single writer. Don't run the CLI and Dagster
+  against the database at the same time.
+- Run history is kept in `.dagster/` (gitignored); usage statistics to Dagster are turned off.
 
 ## How it works
 
@@ -81,6 +119,19 @@ Guardian Content API ─┐                              ┌─ baseline_daily (
                       ├─► raw tables ─► daily_joined ┼─ coverage_events, event_metrics
 Wikimedia Pageviews ──┘    (DuckDB)       (view)     ├─ lag_correlation, summaries
                                                      └─ quality_flags ──► Streamlit dashboard
+```
+
+- **Database:** every table links to `entities` by `entity_id`; diagrams and keys in
+  [docs/schema.md](docs/schema.md).
+
+```mermaid
+erDiagram
+    entities ||--o{ raw_pageviews : "views per day"
+    entities ||--o{ raw_guardian : "tagged articles"
+    entities ||--o{ ingest_log : "fetch history"
+    entities ||--o{ daily_joined : "joined view"
+    entities ||--o{ coverage_events : "bursts of articles"
+    coverage_events ||--|| event_metrics : "measured as"
 ```
 
 - **Expected views:** median of the previous 28 days, times a weekday factor. *Lift* = views ÷ expected.
@@ -96,13 +147,17 @@ src/headline_echo/
   metrics.py   baselines, bursts, per-burst metrics, lead/lag
   quality.py   checks for missing days, volume shifts, spikes without coverage, ingest errors
   discover.py  weekly topic discovery
+  orchestration.py  Dagster assets, jobs and the weekly schedule
   ui/          Streamlit pages, charts and pure analysis functions
 tests/         pytest with recorded API responses (no network needed)
 ```
 
 ## Reproducibility
 
-- Python 3.12+, exact dependency versions in `uv.lock`. `uv run pytest -q` runs all tests offline.
+- Python 3.12+, exact dependency versions in `uv.lock` (and `requirements.txt`, exported from it).
+  `uv run pytest -q` runs all tests offline.
+  After changing dependencies, regenerate the file with
+  `uv export --format requirements-txt --no-hashes --all-extras --no-dev -o requirements.txt`.
 - GitHub Actions runs the tests and pre-commit checks on pushes to `main` and on pull requests.
 - The demo is fully reproducible. Live results are not: they depend on the date range fetched,
   on the Guardian re-tagging articles and on Wikimedia's bot filtering. `export-snapshot` freezes
