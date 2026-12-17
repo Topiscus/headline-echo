@@ -12,8 +12,14 @@ coverage, heavy coverage with few extra views, and views that rise before the ar
 See [What this can and can't show](docs/method.md#what-this-can-and-cant-show).
 
 ![The News & curiosity page](docs/screenshot.png)
-
 *Screenshot from a counts-only snapshot of the author's data. The public demo uses synthetic data.*
+
+![Patterns tab: topics that spike on the same days](docs/patterns.png)
+*Topic map from a counts-only snapshot of the author's data.*
+
+![Worth a closer look tab: topics worth investigating](docs/closer-look.png)
+*Informational cards by topic linking to articles with explanations for their relevance.*
+
 
 ## What the dashboard shows
 
@@ -35,7 +41,7 @@ See [What this can and can't show](docs/method.md#what-this-can-and-cant-show).
 > Now granted, the project doesn't showcase that one directly impacts the other, but more so that information currently trending shows up as activity in both data sources (*inspect columns in the READ.ME screenshot).
 > Now on a production level, solutions like this probably exist already & this was merely a personal test on the subject.
 > I do find that there might be some use for eg. weekly inspection to get a grasp on big global events without the need to go searching the internet in totality.
-> To be fair though, the fact that a piece of information is trending does not itself mean that it is valuable in nature, more so that it is or has at that point been the center of puplic attention.
+> To be fair though, the fact that a piece of information is trending does not itself mean that it is valuable in nature, more so that it is or has at that point been the center of public attention.
 > All in all, a very fun experiment.
 
 
