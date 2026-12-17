@@ -113,15 +113,15 @@ def closer_look(events: pd.DataFrame, unknown: pd.DataFrame, start, end, per_kin
         cards.append({"kind": "unknown", "entity_id": u.entity_id, "when": span, "day": u.mark_day,
                       "metric": f"Views up to {u.peak_lift:.1f}× normal" + (f" on {u.days} days" if u.days > 1 else "")
                                 + " · no Guardian article within two days",
-                      "question": "Curiosity jumped while the Guardian published nothing on this topic. "
-                                  "What happened, and where did people hear about it?"})
+                      "question": "Views jumped while the Guardian published nothing on this topic. "
+                                  "What happened, and where did people hear about it: TV, social media, other outlets?"})
     ev = events[(events["start_day"] >= start) & (events["start_day"] <= end)]
     complete = ev["complete"] if "complete" in ev else True
     lasting = ev[(ev["afterlife_lift"] >= LASTING_AFTERLIFE) & complete].sort_values("afterlife_lift", ascending=False)
     for e in lasting.drop_duplicates("entity_id").head(per_kind).itertuples():
         cards.append({"kind": "lasting", "entity_id": e.entity_id, "when": f"After {e.start_day:%d %b %Y}", "day": e.start_day,
                       "metric": f"Still {e.afterlife_lift:.1f}× normal 8–14 days after the coverage",
-                      "question": "Interest outlasted the news cycle. What kept people reading after the headlines stopped?"})
+                      "question": "Views stayed high after the Guardian stopped publishing. What else kept the topic in view?"})
     first = ev[ev["lead_days"] >= 1].sort_values(["lead_days", "peak_lift"], ascending=False)
     for e in first.drop_duplicates("entity_id").head(per_kind).itertuples():
         cards.append({"kind": "first", "entity_id": e.entity_id, "when": f"{e.start_day:%d %b %Y}", "day": e.start_day,
@@ -148,7 +148,7 @@ def extra_views_per_article(events: pd.DataFrame) -> float:
 
 def fatigue(events: pd.DataFrame, last_day, min_bursts: int = FATIGUE_MIN_BURSTS) -> pd.DataFrame:
     """Per topic: median extra views per article of its coverage bursts in the last 3 complete months
-    vs the 3 months before. Falling = each new burst of coverage draws fewer readers to look it up."""
+    vs the 3 months before. Falling = recent bursts came with fewer extra views (possible attention fatigue)."""
     last = pd.Timestamp(last_day)
     month_end = last if (last + pd.Timedelta(days=1)).day == 1 else last.replace(day=1) - pd.Timedelta(days=1)
     now_start = (month_end + pd.Timedelta(days=1)) - pd.DateOffset(months=3)

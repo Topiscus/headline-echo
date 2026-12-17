@@ -92,9 +92,9 @@ def _kpi(col, label: str, value: str, delta: str | None = None, help: str | None
 
 # ------------------------------------------------------------------ shared v2 pieces
 
-KIND_BADGE = {"unknown": ":gray-background[? No coverage found]",
-              "lasting": ":blue-background[Lasting interest]",
-              "first": ":orange-background[Curiosity came first]"}
+KIND_BADGE = {"unknown": ":gray-background[? No Guardian coverage]",
+              "lasting": ":blue-background[Views stayed high]",
+              "first": ":orange-background[Views rose first]"}
 
 
 def _research_links(row, day=None) -> list[tuple[str, str]]:
@@ -121,7 +121,7 @@ def _marks(ev: pd.DataFrame, unknown: pd.DataFrame, series: pd.DataFrame, period
 
 def _spike_list(marks: pd.DataFrame, show_tag: bool) -> None:
     if marks.empty:
-        st.caption("No coverage bursts or unexplained spikes in this period.")
+        st.caption("No bursts of Guardian articles or spikes without coverage in this period.")
         return
     lines = []
     for m in marks.itertuples():
@@ -174,7 +174,7 @@ def _brief(col, label: str, color: str, title: str, detail: str) -> None:
 
 def _spike_table(marks: pd.DataFrame, daily: pd.DataFrame, events: pd.DataFrame, show_tag: bool) -> None:
     if marks.empty:
-        st.caption("No coverage bursts or unexplained spikes in this period.")
+        st.caption("No bursts of Guardian articles or spikes without coverage in this period.")
         return
     views = daily.set_index(["entity_id", "day"])["views"]
     decay = events.set_index("event_id")["decay_days"] if "event_id" in events else pd.Series(dtype=float)
@@ -190,7 +190,7 @@ def _spike_table(marks: pd.DataFrame, daily: pd.DataFrame, events: pd.DataFrame,
     table = pd.DataFrame(rows)
     cols = ["n", "day", "story", "tag", "peak", "lasted", "lift", "link"] if show_tag else ["n", "day", "story", "peak", "lasted", "lift", "link"]
     st.dataframe(table[cols], hide_index=True, width="stretch", column_config={
-        "n": st.column_config.TextColumn(" ", width=40, help="Marker on the chart: number = coverage burst, ? = no coverage found"),
+        "n": st.column_config.TextColumn(" ", width=40, help="Marker on the chart: number = burst of Guardian articles, ? = views spike with no Guardian article within two days"),
         "day": st.column_config.DateColumn("Peak day", format="D MMM YYYY"),
         "story": st.column_config.TextColumn("Story", width="large", help="First Guardian article on the peak-curiosity day"),
         "tag": st.column_config.TextColumn("Topic"),
@@ -211,7 +211,9 @@ def coverage_vs_curiosity() -> None:
 
     head, ctrl = st.columns([3, 2], vertical_alignment="bottom")
     with head:
-        st.title("Does coverage move curiosity?")
+        st.title("When do news and curiosity move together?")
+        st.caption("Guardian articles and English Wikipedia views per topic. Both usually follow the same events, "
+                   "so moving together does not mean one causes the other.")
     with ctrl:
         period = _period()
     cats = sorted(daily["category"].unique())
@@ -239,18 +241,19 @@ def coverage_vs_curiosity() -> None:
     # Absolute change: the median can be near zero or negative, where a percentage misleads.
     d_vpa = vpa - prev_vpa if compare and pd.notna(vpa) and pd.notna(prev_vpa) else None
     k1, k2, k3 = st.columns(3)
-    _kpi(k1, "Curiosity vs expected", _fmt(lift, ".2f", "×"),
+    _kpi(k1, "Views vs expected", _fmt(lift, ".2f", "×"),
          None if lift is None or prev_lift is None or not compare else f"{lift - prev_lift:+.2f} vs previous {period.unit}",
          help="Wikipedia views divided by each topic's expected views for those days (1.00 = normal).")
-    _kpi(k2, "Extra views per article", _fmt(vpa), None if d_vpa is None else f"{d_vpa:+,.0f} vs previous {period.unit}",
-         help="Median extra Wikipedia views per Guardian article across the coverage bursts in this period. "
-              "Falling over time = attention fatigue. Empty when the period has no bursts.")
-    _kpi(k3, "Unexplained spikes", str(len(unknown)),
-         help=f"Curiosity spikes with no coverage found: views ≥{analysis.UNEXPLAINED_LIFT:.0f}× expected and "
-              "no Guardian article within two days. Shown as ? on the chart.")
+    _kpi(k2, "Extra views per Guardian article", _fmt(vpa), None if d_vpa is None else f"{d_vpa:+,.0f} vs previous {period.unit}",
+         help="Median extra Wikipedia views per Guardian article across the bursts of articles in this period. "
+              "A ratio for comparing periods, not the effect of an article: the same events usually drive both. "
+              "Empty when the period has no bursts.")
+    _kpi(k3, "Spikes without Guardian coverage", str(len(unknown)),
+         help=f"Days with views ≥{analysis.UNEXPLAINED_LIFT:.0f}× expected and no Guardian article within two days. "
+              "Shown as ? on the chart.")
 
     leads = analysis.closer_look(ev, unknown, start, end)
-    tab_chart, tab_patterns, tab_look = st.tabs(["Coverage & curiosity", "Patterns", f"Worth a closer look ({len(leads)})"])
+    tab_chart, tab_patterns, tab_look = st.tabs(["News & curiosity", "Patterns", f"Worth a closer look ({len(leads)})"])
 
     # ---------------- coverage & curiosity
     with tab_chart:
@@ -262,27 +265,27 @@ def coverage_vs_curiosity() -> None:
             top = bursts_only.sort_values("peak_lift", ascending=False).iloc[0]
             peak_views = daily.set_index(["entity_id", "day"])["views"].get((top["entity_id"], pd.Timestamp(top["mark_day"])))
             decay = events.set_index("event_id")["decay_days"].get(top.get("event_id"))
-            lasted = "" if decay is None or pd.isna(decay) else f" Interest lasted {int(decay)} day{'s' if decay != 1 else ''}."
-            _brief(b1, "Biggest jump", charts.VIEWS, f"{top['name']} · {pd.Timestamp(top['mark_day']):%d %b %Y}",
+            lasted = "" if decay is None or pd.isna(decay) else f" Views stayed up {int(decay)} day{'s' if decay != 1 else ''}."
+            _brief(b1, "Biggest rise in views", charts.VIEWS, f"{top['name']} · {pd.Timestamp(top['mark_day']):%d %b %Y}",
                    f"Views {top['peak_lift']:.2f}× normal" + (f", peaking at {peak_views:,.0f}." if peak_views else ".") + lasted)
         else:
-            _brief(b1, "Biggest jump", charts.VIEWS, "No coverage bursts", "Nothing stood out in this period.")
+            _brief(b1, "Biggest rise in views", charts.VIEWS, "No bursts of Guardian articles", "Nothing stood out in this period.")
         quiet = analysis.covered_but_quiet(rows, period.days)
         if quiet:
-            _brief(b2, "Covered, but little curiosity", charts.COVERAGE, quiet["name"],
+            _brief(b2, "Many articles, few extra views", charts.COVERAGE, quiet["name"],
                    f"{quiet['articles']} articles in this period, yet views stayed at {quiet['lift']:.2f}× normal.")
         else:
-            _brief(b2, "Covered, but little curiosity", charts.COVERAGE, "—", "No topic had enough coverage to compare.")
+            _brief(b2, "Many articles, few extra views", charts.COVERAGE, "—", "No topic had enough coverage to compare.")
         if not unknown.empty:
             u = unknown.iloc[0]
-            _brief(b3, "Curiosity without coverage", charts.UNKNOWN, f"{u['name']} · {pd.Timestamp(u['mark_day']):%d %b %Y}",
+            _brief(b3, "Views rose, no Guardian articles", charts.UNKNOWN, f"{u['name']} · {pd.Timestamp(u['mark_day']):%d %b %Y}",
                    f"Views {u['peak_lift']:.1f}× normal with no Guardian article within two days. See *Worth a closer look*.")
         else:
-            _brief(b3, "Curiosity without coverage", charts.UNKNOWN, "None this period", "Every curiosity spike had Guardian coverage nearby.")
+            _brief(b3, "Views rose, no Guardian articles", charts.UNKNOWN, "None this period", "Every spike in views had Guardian articles nearby.")
 
         with st.container(border=True):
             st.caption(f":orange[■ Guardian articles] &nbsp; :blue[━ Wikipedia views] &nbsp; ┅ expected &nbsp; "
-                       f"**①** coverage burst &nbsp; **?** curiosity spike, no coverage found &nbsp;·&nbsp; "
+                       f"**①** burst of Guardian articles &nbsp; **?** views spike, no Guardian article within 2 days &nbsp;·&nbsp; "
                        f"{'daily' if period.freq == 'D' else 'weekly'}, {start:%d %b} – {end:%d %b %Y}. Hover a marker for its story.")
             st.altair_chart(charts.coverage_curiosity(series, marks, period.freq, domain), width="stretch", theme=None)
             if cat == "all":
@@ -302,7 +305,8 @@ def coverage_vs_curiosity() -> None:
         st.caption(f"Patterns over all collected data ({daily['day'].min():%b %Y} – {last:%b %Y}), independent of the time range above. "
                    "The category filter applies.")
         with st.container(border=True):
-            st.subheader("Attention fatigue")
+            st.subheader("Fewer extra views per burst")
+            st.caption("Possible attention fatigue, though smaller events or other outlets can do the same.")
             fat = analysis.fatigue(ev, last)
             if fat.empty:
                 st.info(f"Needs at least {analysis.FATIGUE_MIN_BURSTS} coverage bursts per topic in each of two 3-month windows. "
@@ -312,7 +316,7 @@ def coverage_vs_curiosity() -> None:
                 fat.attrs = {}  # keep only plain data for the chart
                 then_label, now_label = f"{t0:%b}–{t1:%b}", f"{n0:%b}–{n1:%b %Y}"
                 st.caption(f"Median extra Wikipedia views per Guardian article in each topic's coverage bursts, {then_label} vs {now_label}. "
-                           "A line sloping down: each new burst of coverage draws fewer readers to look the topic up.")
+                           "A line sloping down: recent bursts came with fewer extra views than earlier ones.")
                 left, right = st.columns([3, 2], gap="medium")
                 down, up = fat[fat["change"] < 0].head(5), fat[fat["change"] > 0].sort_values("change", ascending=False).head(5)
                 shown = set(down["entity_id"].head(3)) | set(up["entity_id"].head(3))
@@ -322,9 +326,9 @@ def coverage_vs_curiosity() -> None:
                     st.caption("Coloured: the three biggest changes each way. Grey: the other topics. "
                                "A burst that drew no extra readers counts as 0.")
                 with right:
-                    st.markdown("**Responding less per article**")
+                    st.markdown("**Fewer extra views per article**")
                     st.markdown("  \n".join(f"{r.name} &nbsp; :red[**{r.change:+.0f}%**]" for r in down.itertuples()) or ":gray[None]")
-                    st.markdown("**Responding more per article**")
+                    st.markdown("**More extra views per article**")
                     st.markdown("  \n".join(f"{r.name} &nbsp; :blue[**{r.change:+.0f}%**]" for r in up.itertuples()) or ":gray[None]")
         with st.container(border=True):
             head_l, head_r = st.columns([4, 1], vertical_alignment="bottom")
@@ -396,7 +400,7 @@ def coverage_vs_curiosity() -> None:
 
     # ---------------- worth a closer look
     with tab_look:
-        st.caption("Topics where curiosity behaved unusually: it appeared without coverage, outlasted it, or came before it. "
+        st.caption("Topics where views behaved unusually: they rose without Guardian coverage, stayed high after it, or rose before it. "
                    "Starting points for your own reading, not a ranking of what matters.")
         if not leads:
             st.info("Nothing unusual in this period.")
@@ -420,7 +424,7 @@ def coverage_vs_curiosity() -> None:
                     arts = [{"headline": a.headline, "url": a.url,
                              "when": f"{a.day:%d %b %Y}" + (f" · {views.get((c['entity_id'], a.day)):,.0f} views that day"
                                                             if pd.notna(views.get((c['entity_id'], a.day))) else "")} for a in found.itertuples()]
-                    label = "The first coverage, after curiosity had already risen" if c["kind"] == "first" else "The coverage it outlasted"
+                    label = "The first Guardian articles, after views had already risen" if c["kind"] == "first" else "The articles views stayed high after"
                 with st.container(border=True):
                     st.caption(label)
                     if not arts:
@@ -485,14 +489,14 @@ def tags_and_articles() -> None:
     _kpi(k2, "Wikipedia views", _short(views), None if d_v is None else f"{d_v:+.0f}% vs previous {period.unit}")
     lasts_text = "–" if lasts is None or pd.isna(lasts) else f"{lasts:.0f} day{'' if round(lasts) == 1 else 's'}"
     _kpi(k3, "Interest lasts", lasts_text,
-         help="Median days until curiosity is back to within 10% of normal after a coverage burst (all data).")
-    _kpi(k4, "Unexplained spikes", str(len(unknown)),
-         help="Curiosity spikes with no Guardian article within two days. Shown as ? on the chart.")
+         help="Median days until views are back to within 10% of normal after a burst of Guardian articles (all data).")
+    _kpi(k4, "Spikes without Guardian coverage", str(len(unknown)),
+         help="Days with views well above expected and no Guardian article within two days. Shown as ? on the chart.")
 
     tab_over, tab_arts, tab_research = st.tabs(["Overview", "Articles", "Research"])
     with tab_over, st.container(border=True):
         st.caption(":blue[━ views] &nbsp; ▒ expected range (±10%) &nbsp; :orange[▮ coverage bursts and articles] &nbsp; "
-                   "**?** curiosity spike, no coverage found. Hover a marker for its story.")
+                   "**?** views spike, no Guardian article within 2 days. Hover a marker for its story.")
         bursts = ev[(ev["start_day"] >= start) & (ev["start_day"] <= end)].assign(
             start=lambda e: analysis.bucket_of(e["start_day"], period.freq),
             end=lambda e: analysis.bucket_of(e["end_day"], period.freq) + pd.Timedelta(days=1 if period.freq == "D" else 7),
@@ -515,12 +519,12 @@ def tags_and_articles() -> None:
                                              f"{int(hit.iloc[0]['articles'])} articles")
             arts_df["note"] = arts_df["day"].map(burst_label)
         spikes = pd.DataFrame({
-            "day": unknown["mark_day"], "headline": "No Guardian article · curiosity spike", "section": "",
+            "day": unknown["mark_day"], "headline": "No Guardian article · views spike", "section": "",
             "url": [data.search_url(f"{row['name']} {day:%d %B %Y}") for day in unknown["mark_day"]],
             "note": "Search the web for this date"}).join(day_vals, on="day") if not unknown.empty else pd.DataFrame()
         table = pd.concat([arts_df, spikes], ignore_index=True)
         if table.empty:
-            st.info("No Guardian articles or unexplained spikes for this tag in this period.")
+            st.info("No Guardian articles or spikes without coverage for this tag in this period.")
         else:
             table = table.sort_values("day", ascending=False)
             table["section"] = table["section"].fillna("")
@@ -551,7 +555,7 @@ def tags_and_articles() -> None:
             notes = {"Wikipedia article": "what readers were looking at",
                      "Edit history": "how the article changed around the spikes",
                      "Guardian topic page": "all Guardian coverage under this tag",
-                     "Search the web for this date": "for the strongest spike with no coverage found"}
+                     "Search the web for this date": "for the strongest spike with no Guardian coverage"}
             day = unknown.iloc[0]["mark_day"] if not unknown.empty else None
             for label, url in _research_links(row, day):
                 st.markdown(f"[{label} ↗]({url})  \n:gray[{notes[label]}]")

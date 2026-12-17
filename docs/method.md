@@ -1,3 +1,16 @@
+## What this can and can't show
+
+- **Both signals usually follow the same real-world events.** Guardian articles and Wikipedia views
+  move together even if no Guardian reader ever opens Wikipedia, so moving together is not evidence
+  that one causes the other.
+- **Most Wikipedia visits arrive through search engines, not news sites.** A rise in views means more
+  people looked the topic up, from any starting point: TV, social media, conversation or other outlets.
+- **The clearest findings are the mismatches:** views rising without Guardian coverage, coverage
+  without extra views, and views rising *before* the articles. None of them depends on assuming
+  that coverage sends people to Wikipedia.
+
+"News" in the dashboard means Guardian articles; "curiosity" means English Wikipedia pageviews.
+
 ## Data
 
 | Source | What is used | Notes |
@@ -57,10 +70,12 @@ make every lag look correlated.
 
 ## Patterns tab
 
-**Attention fatigue.** For each topic, the median *extra views per article* of its coverage
-bursts in the last three complete months, compared with the three months before. A burst that drew
-no extra readers counts as 0 (negative values are clipped), so a change of −100% means recent bursts
-drew no extra readers at all. A topic needs at least 2 bursts in each window. Few bursts make
+**Fewer extra views per burst (possible attention fatigue).** For each topic, the median *extra
+views per Guardian article* of its bursts of articles in the last three complete months, compared
+with the three months before. A burst with no extra views counts as 0 (negative values are clipped),
+so a change of −100% means recent bursts came with no extra views at all. Falling values fit
+attention fatigue, but smaller events, more outlets covering the same story, or search engines
+answering without a click would look the same. A topic needs at least 2 bursts in each window. Few bursts make
 this noisy: read it as a prompt, not a measurement.
 
 **Topics that move together.** A *spike day* is a day with views at least 1.5× expected. For a
@@ -68,7 +83,7 @@ pair of topics, take the topic with fewer spike days and count how many of them 
 a spike of the other topic. Subtract the number expected by coincidence if the two were unrelated,
 and divide by what remains possible; the result is 0–100%. Links need at least 3 days in common and
 30% or more, and each topic keeps only its 3 strongest. A solid line means the Guardian also tagged
-the two topics on the same articles; a dashed line means the link exists only in public curiosity.
+the two topics on the same articles; a dashed line means the topics spike together in Wikipedia views only.
 Spiking together does not show that one causes the other: a third event usually drives both.
 
 ## Limits — read before drawing conclusions

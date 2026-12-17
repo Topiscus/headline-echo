@@ -76,7 +76,7 @@ def _mark_layers(marks: pd.DataFrame, freq: str, domain=None) -> list:
         m["kind"] = "burst"
     if "label" not in m:
         m["label"] = m["n"].astype(str)
-    m["what"] = m["kind"].map({"burst": "Coverage burst", "unknown": "Curiosity spike, no coverage found"})
+    m["what"] = m["kind"].map({"burst": "Burst of Guardian articles", "unknown": "Views spike, no Guardian article within 2 days"})
     tip = [alt.Tooltip("what:N", title=" "), alt.Tooltip("mark_day:T", title="Peak curiosity", format="%d %b %Y"),
            alt.Tooltip("name:N", title="Tag"), alt.Tooltip("headline:N", title="Story"),
            alt.Tooltip("peak_lift:Q", title="Views vs expected", format=".2f")]
@@ -126,7 +126,7 @@ def tag_views(series: pd.DataFrame, bursts: pd.DataFrame, marks: pd.DataFrame, f
     if not bursts.empty:
         layers.append(alt.Chart(bursts).mark_rect(color=COVERAGE, opacity=0.14, clip=True).encode(
             x=alt.X("start:T", scale=alt.Scale(domain=domain) if domain else alt.Undefined), x2="end:T",
-            tooltip=[alt.Tooltip("label:N", title="Coverage burst")]))
+            tooltip=[alt.Tooltip("label:N", title="Burst of Guardian articles")]))
     layers += [
         alt.Chart(s).mark_area(color=BAND, opacity=0.95).encode(x=x, y=alt.Y("lo:Q"), y2="hi:Q"),
         alt.Chart(s).mark_line(color=VIEWS, strokeWidth=2.5, point=alt.OverlayMarkDef(color=VIEWS, size=22)).encode(x=x, y=y, tooltip=tip),
@@ -199,7 +199,7 @@ def fatigue_slope(df: pd.DataFrame, then_label: str, now_label: str):
     # Only the topics named in the lists beside the chart are coloured and labelled; the rest stay grey.
     hl = long[long["highlight"]]
     muted = alt.Chart(long[~long["highlight"]]).mark_line(strokeWidth=1.2, color="#3a4350", point=alt.OverlayMarkDef(size=16, color="#3a4350")).encode(
-        x=x, y=alt.Y("value:Q", title="Extra views per article", axis=alt.Axis(format="~s")), detail="name:N", tooltip=tip)
+        x=x, y=alt.Y("value:Q", title="Extra views per Guardian article", axis=alt.Axis(format="~s")), detail="name:N", tooltip=tip)
     lines = alt.Chart(hl).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=40)).encode(
         x=x, y="value:Q", color=color, detail="name:N", tooltip=tip)
     ends = hl[hl["when"] == now_label].sort_values("value").copy()
