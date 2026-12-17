@@ -18,6 +18,8 @@
 | Wikimedia Pageviews API | Daily views per article, English Wikipedia, all access methods, **human traffic only** (`agent=user`) | CC0. Automated traffic that is not identified as such can still appear as spikes. |
 | Guardian Open Platform | Article **metadata** (headline, time, section, URL, content type) matched by editor-assigned topic tag | Non-commercial developer key. No article text is stored. |
 
+Tables, keys and relations: [schema.md](schema.md).
+
 Coverage counts include only normal articles (live blogs excluded) and drop roundups whose titles
 match the configured patterns (e.g. "at a glance"). Both settings are in `config/default.toml`.
 

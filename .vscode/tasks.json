@@ -2,6 +2,12 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "dagster (pipeline web view)",
+      "type": "shell",
+      "command": "uv run headline-echo dagster",
+      "problemMatcher": []
+    },
+    {
       "label": "weekly (discover + update)",
       "type": "shell",
       "command": "uv run headline-echo weekly",
