@@ -11,7 +11,7 @@ causes the other. The most useful findings are the mismatches: spikes in views w
 coverage, heavy coverage with few extra views, and views that rise before the articles.
 See [What this can and can't show](docs/method.md#what-this-can-and-cant-show).
 
-[The News & curiosity page](docs/screenshot.png)
+![The News & curiosity page](docs/screenshot.png)
 
 *Screenshot from a counts-only snapshot of the author's data. The public demo uses synthetic data.*
 
