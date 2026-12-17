@@ -45,6 +45,12 @@ class Entity:
     guardian_query: str
     guardian_tag: str = ""      # preferred: editor-assigned topic tag, e.g. from `headline-echo tags`
     wikidata_id: str = ""
+    category: str = "uncategorised"
+    display_name: str = ""
+
+    @property
+    def label(self) -> str:
+        return self.display_name or self.wiki_title.replace("_", " ")
 
 
 def load_entities(settings: dict, root: Path = ROOT) -> list[Entity]:
@@ -60,6 +66,8 @@ def load_entities(settings: dict, root: Path = ROOT) -> list[Entity]:
                 guardian_query=(row.get("guardian_query") or "").strip(),
                 guardian_tag=(row.get("guardian_tag") or "").strip(),
                 wikidata_id=(row.get("wikidata_id") or "").strip(),
+                category=(row.get("category") or "").strip() or "uncategorised",
+                display_name=(row.get("display_name") or "").strip(),
             )
             for row in csv.DictReader(f)
             if row.get("entity_id")

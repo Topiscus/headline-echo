@@ -1,0 +1,133 @@
+# headline-echo
+
+**When do news and public curiosity move together, and when don't they?**
+headline-echo puts two daily signals side by side for the same topics: how many articles
+*The Guardian* publishes (news) and how many people view the matching English Wikipedia
+article (curiosity). It stores both in a local DuckDB file, updated weekly, and shows them in a
+Streamlit dashboard.
+
+Both signals usually follow the same real-world events, so moving together does not mean one
+causes the other. The most useful findings are the mismatches: spikes in views with no Guardian
+coverage, heavy coverage with few extra views, and views that rise before the articles.
+See [What this can and can't show](docs/method.md#what-this-can-and-cant-show).
+
+<!-- TODO: save a screenshot of the dashboard as docs/screenshot.png, then remove these markers:
+![The News & curiosity page](docs/screenshot.png)
+-->
+
+## What the dashboard shows
+
+- **News & curiosity:** Guardian articles and Wikipedia views on one timeline, with numbered
+  bursts of articles and **?** markers for spikes in views with no Guardian article within two
+  days. One line per category below it, and a table of the biggest spikes.
+- **Patterns:** topics whose recent bursts came with fewer (or more) extra views than earlier
+  ones, and a map of topics that spike on the same days.
+- **Worth a closer look:** cards for unusual cases (no Guardian coverage, views stayed high,
+  views rose first), with the nearest Guardian articles and links for further reading.
+- **Tags & articles** and **Method & limits** pages.
+
+## Findings so far
+
+<!-- TODO: write 3–5 sentences from your own data once it covers enough topics and months.
+Describe, don't claim causes. Example shape:
+- N of N spikes without Guardian coverage involved topics in <category>.
+- Geopolitics bursts came with the most extra views per article (median ≈ N); environment the fewest.
+- In N% of bursts, views were already rising before the first Guardian article.
+-->
+*To be written.*
+
+## Try it in two minutes (no API keys needed)
+
+Requires [uv](https://docs.astral.sh/uv/) and Git.
+
+```bash
+git clone https://github.com/YOUR_USERNAME/headline-echo.git
+cd headline-echo
+uv sync --extra ui
+uv run headline-echo demo
+```
+
+The demo uses the counts-only snapshot in `demo_data/snapshot/` if it exists, otherwise
+synthetic data (fixed random seed, labelled as synthetic in the dashboard).
+
+## Run it on live data
+
+1. Get a free [Guardian developer key](https://open-platform.theguardian.com/access/).
+2. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell) and fill in the
+   key and **your own** contact in `WIKI_USER_AGENT`. Wikimedia asks for a contact in the
+   User-Agent of every request.
+3. Copy `config/entities.candidates.csv` to `config/entities.csv` and edit the topic list.
+4. `uv run headline-echo check-entities` checks Wikipedia titles and suggests Guardian tags.
+5. `uv run headline-echo update` fetches data, builds the metrics and prints a quality report.
+6. `uv run headline-echo ui` opens the dashboard.
+
+Each week, run `uv run headline-echo weekly`. It first adds Guardian topics that are taking off
+(rules in `[discover]` in `config/default.toml`), then fetches only what is new for every topic.
+Preview discovery with `discover --dry-run`; remove a wrong pick with `untrack <entity_id>`.
+
+| Command | What it does |
+|---|---|
+| `update` / `weekly` | Incremental fetch (a watermark per topic and source), then metrics |
+| `metrics` | Rebuild metrics and the quality report from stored data |
+| `status` | Freshness and errors per topic |
+| `tags "<text>"` | Search Guardian tag IDs |
+| `export-snapshot` | Write counts-only demo data from your database |
+| `reset <source>` | Delete one source's data and watermarks |
+
+## How it works
+
+```
+Guardian Content API ─┐                              ┌─ baseline_daily (expected views)
+                      ├─► raw tables ─► daily_joined ┼─ coverage_events, event_metrics
+Wikimedia Pageviews ──┘    (DuckDB)       (view)     ├─ lag_correlation, summaries
+                                                     └─ quality_flags ──► Streamlit dashboard
+```
+
+- **Expected views:** median of the previous 28 days, times a weekday factor. *Lift* = views ÷ expected.
+- **Burst of Guardian articles:** days with at least 4 articles and at least the topic's own
+  90th percentile, merged when separated by one quiet day.
+- Full definitions, thresholds and known limits: [docs/method.md](docs/method.md).
+  The questions the project tries to answer: [docs/questions.md](docs/questions.md).
+
+```
+src/headline_echo/
+  sources/     API clients (Guardian, Wikimedia): retries, rate limits, key redaction
+  ingest.py    incremental, idempotent loading
+  metrics.py   baselines, bursts, per-burst metrics, lead/lag
+  quality.py   checks for missing days, volume shifts, spikes without coverage, ingest errors
+  discover.py  weekly topic discovery
+  ui/          Streamlit pages, charts and pure analysis functions
+tests/         pytest with recorded API responses (no network needed)
+```
+
+## Reproducibility
+
+- Python 3.12+, exact dependency versions in `uv.lock`. `uv run pytest -q` runs all tests offline.
+- GitHub Actions runs the tests and pre-commit checks on pushes to `main` and on pull requests.
+- The demo is fully reproducible. Live results are not: they depend on the date range fetched,
+  on the Guardian re-tagging articles and on Wikimedia's bot filtering. `export-snapshot` freezes
+  the counts behind a set of findings so others can see the same picture.
+
+## Data, privacy and licences
+
+- **Stored locally only:** daily Wikipedia view counts and Guardian article metadata (headline,
+  date, section, URL, tags), never article text. The database (`data/`) and your topic list
+  (`config/entities.csv`) are gitignored.
+- **Published in this repository:** code, documentation and, optionally, a counts-only snapshot
+  (daily article counts and view counts per topic). No headlines, URLs or article text.
+- **No personal data:** Wikipedia pageviews are aggregate counts per article. Some topics are
+  public figures; the data describes attention to a topic, not the people themselves.
+- **Secrets:** the Guardian key lives only in `.env`. Pre-commit hooks (gitleaks and a block on
+  `.env`) stop it from being committed, and API error messages redact it.
+- **Code:** MIT, see [LICENSE](LICENSE).
+- **Wikipedia pageviews:** Wikimedia Foundation, released under
+  [CC0 1.0](https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/documentation/access-policy.html).
+- **Guardian data:** from the [Guardian Open Platform](https://open-platform.theguardian.com/),
+  used under its terms with a non-commercial developer key. Each user needs their own key.
+
+This is an independent student project, not affiliated with or endorsed by Guardian News &
+Media or the Wikimedia Foundation.
+
+<!-- TODO: add a short "How this was built" section in your own words: which parts you designed,
+wrote or reviewed yourself and which were generated with AI assistance, if your course or
+portfolio requires it. -->

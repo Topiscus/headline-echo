@@ -1,0 +1,16 @@
+# Dashboard settings. Usage statistics are off: nothing is sent to Streamlit's servers.
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = false
+runOnSave = false
+
+[theme]
+base = "dark"
+primaryColor = "#4da3ff"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#161b22"
+textColor = "#e6edf3"
+font = "sans-serif"
+baseFontSize = 17

@@ -1,9 +1,67 @@
 {
   "version": "2.0.0",
   "tasks": [
-    { "label": "update (both sources)", "type": "shell", "command": "uv run headline-echo update", "problemMatcher": [] },
-    { "label": "status", "type": "shell", "command": "uv run headline-echo status", "problemMatcher": [] },
-    { "label": "tests", "type": "shell", "command": "uv run pytest -q", "problemMatcher": [] },
-    { "label": "privacy check", "type": "shell", "command": "uv run pre-commit run --all-files", "problemMatcher": [] }
+    {
+      "label": "weekly (discover + update)",
+      "type": "shell",
+      "command": "uv run headline-echo weekly",
+      "problemMatcher": []
+    },
+    {
+      "label": "discover (preview only)",
+      "type": "shell",
+      "command": "uv run headline-echo discover --dry-run",
+      "problemMatcher": []
+    },
+    {
+      "label": "update (both sources)",
+      "type": "shell",
+      "command": "uv run headline-echo update",
+      "problemMatcher": []
+    },
+    {
+      "label": "rebuild metrics",
+      "type": "shell",
+      "command": "uv run headline-echo metrics",
+      "problemMatcher": []
+    },
+    {
+      "label": "check entities",
+      "type": "shell",
+      "command": "uv run headline-echo check-entities",
+      "problemMatcher": []
+    },
+    {
+      "label": "dashboard (my data)",
+      "type": "shell",
+      "command": "uv run headline-echo ui",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "dashboard (demo)",
+      "type": "shell",
+      "command": "uv run headline-echo demo",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "status",
+      "type": "shell",
+      "command": "uv run headline-echo status",
+      "problemMatcher": []
+    },
+    {
+      "label": "tests",
+      "type": "shell",
+      "command": "uv run pytest -q",
+      "problemMatcher": []
+    },
+    {
+      "label": "privacy check",
+      "type": "shell",
+      "command": "uv run pre-commit run --all-files",
+      "problemMatcher": []
+    }
   ]
 }

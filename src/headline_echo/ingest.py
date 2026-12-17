@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from headline_echo import storage
 from headline_echo.config import Entity, load_entities
 from headline_echo.sources import guardian, wikipedia
+from headline_echo.sources.http import RateLimited
 
 
 def _window(con, source: str, entity: Entity, settings: dict) -> tuple[date, date] | None:
@@ -36,12 +37,23 @@ def ingest_wikipedia(con, settings: dict, entities: list[Entity]) -> None:
         start, end = window
         try:
             rows = wikipedia.fetch_daily(client, settings, e.wiki_title, start, end)
+            if not rows:
+                # Wikimedia publishes a day's counts with some delay. Do NOT mark the window as done,
+                # or that day would be skipped forever; the next run asks again.
+                print(f"  wikipedia  {e.entity_id:<28} no new days published yet")
+                continue
             con.executemany(
                 "INSERT OR REPLACE INTO raw_pageviews (entity_id, wiki_title, day, views) VALUES (?, ?, ?, ?)",
                 [(e.entity_id, e.wiki_title, day, views) for day, views in rows],
             )
-            storage.log_run(con, "wikipedia", e.entity_id, start, end, len(rows), "ok")
-            print(f"  wikipedia  {e.entity_id:<28} {start} → {end}  {len(rows)} days")
+            # Watermark = last day actually received, so unpublished trailing days are fetched next time.
+            last_received = max(day for day, _ in rows)
+            storage.log_run(con, "wikipedia", e.entity_id, start, last_received, len(rows), "ok")
+            print(f"  wikipedia  {e.entity_id:<28} {start} → {last_received}  {len(rows)} days")
+        except RateLimited as exc:
+            storage.log_run(con, "wikipedia", e.entity_id, start, end, 0, "error", str(exc))
+            print(f"  wikipedia  {e.entity_id:<28} STOPPED: {exc}. Progress is saved; run update again later.")
+            return
         except Exception as exc:  # log and continue with the next entity
             storage.log_run(con, "wikipedia", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
             print(f"  wikipedia  {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")
@@ -62,17 +74,23 @@ def ingest_guardian(con, settings: dict, entities: list[Entity]) -> None:
             articles = guardian.fetch_articles(
                 client, settings, key, start, end, tag=e.guardian_tag, query=e.guardian_query
             )
-            con.executemany(
-                "INSERT OR REPLACE INTO raw_guardian (article_id, entity_id, web_title, published_at, "
-                "section_id, web_url, content_type, matched_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    (a["article_id"], e.entity_id, a["web_title"], a["published_at"], a["section_id"],
-                     a["web_url"], a["content_type"], matched_by)
-                    for a in articles
-                ],
-            )
+            if articles:  # a day with no coverage is a valid result, not an error
+                con.executemany(
+                    "INSERT OR REPLACE INTO raw_guardian (article_id, entity_id, web_title, published_at, "
+                    "section_id, web_url, content_type, matched_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (a["article_id"], e.entity_id, a["web_title"], a["published_at"], a["section_id"],
+                         a["web_url"], a["content_type"], matched_by)
+                        for a in articles
+                    ],
+                )
             storage.log_run(con, "guardian", e.entity_id, start, end, len(articles), "ok")
             print(f"  guardian   {e.entity_id:<28} {start} → {end}  {len(articles)} items (by {matched_by})")
+        except RateLimited as exc:
+            storage.log_run(con, "guardian", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
+            print(f"  guardian   {e.entity_id:<28} STOPPED: {exc}")
+            print("  Progress so far is saved. Run `headline-echo update --source guardian` later to continue.")
+            return
         except Exception as exc:
             storage.log_run(con, "guardian", e.entity_id, start, end, 0, "error", _redact(str(exc), settings))
             print(f"  guardian   {e.entity_id:<28} ERROR {_redact(str(exc), settings)}")
